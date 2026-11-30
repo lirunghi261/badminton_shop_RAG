@@ -32,13 +32,20 @@ interface ProductWithLookups extends RawObject {
 export async function listCatalogProducts(
   options: ListCatalogProductsOptions = {},
 ): Promise<NormalizedCatalogProduct[]> {
+  const productIds = options.productIds?.filter(Types.ObjectId.isValid).map((id) => new Types.ObjectId(id));
+  if (productIds?.length === 0) return [];
+
   const database = mongoose.connection.db;
   if (!database) {
     throw new AppError("Database is not connected", 500, "DATABASE_NOT_CONNECTED");
   }
 
   const pipeline: PipelineStage[] = [
-    { $match: { status: "active", deletedAt: null } },
+    { $match: {
+      status: "active",
+      deletedAt: null,
+      ...(productIds ? { _id: { $in: productIds } } : {}),
+    } },
     { $sort: { updatedAt: -1, _id: 1 } },
     {
       $lookup: {
@@ -72,7 +79,8 @@ export async function listCatalogProducts(
     pipeline.push({ $limit: options.limit });
   }
 
-  const products = await database.collection<ProductWithLookups>("products").aggregate(pipeline).toArray();
+  const products = await database.collection<ProductWithLookups>("products")
+    .aggregate(pipeline, productIds ? { readPreference: "primary" } : {}).toArray();
   return products.map(normalizeCatalogProduct);
 }
 

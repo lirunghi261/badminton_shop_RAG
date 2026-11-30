@@ -40,6 +40,8 @@ Response dự kiến:
 
 score và giá/tồn trên là ví dụ kiểu dữ liệu, không phải số đo retrieval. liveVariants chỉ gồm các SKU khớp điều kiện. Không dùng score làm bằng chứng về chất lượng hay công dụng sản phẩm.
 
+Phần Backend tuần 11 đã có `loadRagLiveProducts(rankedProductIds, filters)` để kiểm tra lại ứng viên theo dữ liệu hiện tại. Service retrieval gọi hàm này sau bước tìm ứng viên và chỉ lấy `topK` sau khi lọc. Xem [bàn giao và kiểm chứng tuần 11](../week-11-thien-verification.md).
+
 ## Chat
 
 `POST /api/rag/chat`: `{ "message": "...", "history": [{ "role": "user", "content": "..." }] }`. message tối đa 1000 ký tự; history tối đa 6 lượt, mỗi lượt tối đa 1000 ký tự, chỉ role user/assistant. Không nhận system prompt từ client; không đưa dữ liệu cá nhân hoặc khóa API vào context.
