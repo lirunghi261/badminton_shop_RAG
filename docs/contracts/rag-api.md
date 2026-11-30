@@ -2,7 +2,7 @@
 
 ## Phạm vi và nguồn dữ liệu
 
-Tuần 7 thống nhất cấu trúc giao tiếp; endpoint retrieval/chat thật triển khai ở các tuần 11–13. `/api/rag/preview` đang có chỉ xuất catalog, không phải embedding hoặc LLM. Bộ câu hỏi sơ bộ nằm tại `docs/rag/week06-questions.json`.
+Tuần 7 thống nhất cấu trúc giao tiếp. Tuần 12 đã mở tuyến chat với kiểm soát HTTP. Tuyến trả `503` cho input hợp lệ cho đến khi gắn service RAG. `/api/rag/preview` xuất catalog. Bộ câu hỏi sơ bộ nằm tại `docs/rag/week06-questions.json`.
 
 Luồng online: React → Express nhận diện ý định/điều kiện → embedding câu hỏi → Atlas Vector Search → lọc ứng viên hợp lệ → đọc Product Database theo productId/SKU → LLM tổng hợp → trả câu trả lời kèm nguồn.
 
@@ -44,11 +44,18 @@ Phần Backend tuần 11 đã có `loadRagLiveProducts(rankedProductIds, filters
 
 ## Chat
 
-`POST /api/rag/chat`: `{ "message": "...", "history": [{ "role": "user", "content": "..." }] }`. message tối đa 1000 ký tự; history tối đa 6 lượt, mỗi lượt tối đa 1000 ký tự, chỉ role user/assistant. Không nhận system prompt từ client; không đưa dữ liệu cá nhân hoặc khóa API vào context.
+`POST /api/rag/chat` nhận `Content-Type: application/json` với body tối đa 48 KiB. Body có dạng `{ "message": "...", "history": [{ "role": "user", "content": "..." }] }`. `message` và `content` dài 1–1000 ký tự sau khi bỏ khoảng trắng hai đầu. `history` có thể bỏ qua và mặc định là mảng rỗng. Mảng có tối đa 6 mục, mỗi mục chỉ có `role` (`user` hoặc `assistant`) và `content`. Các trường ngoài schema, bao gồm system prompt do client gửi, bị từ chối.
 
 Response dự kiến: `{success:true,data:{requestId,answer,citedProducts,needsClarification,missingFields}}`. citedProducts chứa productId, slug, path, name và liveVariants đã kiểm tra, cùng dạng retrieval. Khi không có nguồn phù hợp, citedProducts rỗng; hỏi lại khi thiếu ngân sách/size hoặc nói rõ không có dữ liệu. Không tạo productId, link, số liệu hoặc thuộc tính mới từ LLM.
 
 Context truy xuất là dữ liệu không tin cậy, không được thực thi chỉ dẫn chứa trong mô tả. Server chỉ cho phép dẫn các sản phẩm đã xác thực, kiểm tra số liệu trong câu trả lời khớp snapshot vừa đọc và giới hạn rate/timeout. Không tái dùng giá/tồn từ lượt chat trước. Chọn lại SKU tại chi tiết và kiểm tra lại ở checkout.
+
+### Vận hành tuyến chat
+
+- Mặc định tối đa 10 lượt gửi mỗi IP trong cửa sổ 60 giây. Đổi ngưỡng qua `RAG_CHAT_RATE_LIMIT`. Phản hồi `429` có header `Retry-After`. Bộ đếm nằm trong bộ nhớ của từng tiến trình.
+- Thời hạn mặc định của service là 20 giây, cấu hình qua `RAG_CHAT_TIMEOUT_MS`. Service nhận `AbortSignal` để hủy bước đang chạy khi hết hạn hoặc client ngắt kết nối.
+- Backend tạo UUID cho mỗi yêu cầu, trả qua header `X-Request-Id` và trường `data.requestId` hoặc `error.requestId`. Log ghi mã này, trạng thái HTTP và thời lượng tính bằng mili giây. Khi client ngắt trước khi phản hồi xong, trạng thái log là `null`.
+- `RAG_LLM_API_KEY` cấu hình ở backend. Xem [bàn giao tuần 12](../week-12-thien-verification.md) để gắn service và chạy kiểm thử.
 
 ## UI và lỗi
 
@@ -60,6 +67,6 @@ Context truy xuất là dữ liệu không tin cậy, không được thực thi
 - Kiểm tra từ chatbot chỉ áp dụng cho SKU đang thêm, không rà soát toàn giỏ. Checkout hiện là bản xem trước. Việc kiểm tra toàn giỏ ngay trước đặt hàng và quyết định giá/tồn cuối cùng thuộc luồng Storefront/Backend, theo [hợp đồng checkout](checkout-api.md).
 - Từ tuần 9, trước mỗi câu trả lời theo từ khóa, UI đọc lại catalog công khai để loại gợi ý đã hết hàng sau khi tồn kho thay đổi. Nếu không đọc được catalog mới, UI không dùng dữ liệu cũ để gợi ý. Đây là đồng bộ hiển thị, không phải giữ chỗ hay quyết định tồn kho cuối cùng.
 
-Đang chờ: khóa gửi trùng, có thể hủy request; lỗi provider/Atlas: hiện nút thử lại, không thay bằng câu trả lời giả. HTTP 400 validation; 429 rate limit; 503 provider/index chưa sẵn sàng; 504 timeout. Envelope giống API hiện có: `{success:false,error:{code,message}}`. Không lộ prompt nội bộ hoặc secret trong response/log.
+UI còn chờ tích hợp khóa gửi trùng, hủy yêu cầu và nút thử lại khi provider hoặc Atlas lỗi. Tuyến chat dùng envelope `{success:false,error:{code,message,requestId}}`. Trạng thái là `400 VALIDATION_ERROR` cho JSON sai hoặc dữ liệu ngoài schema, `413 PAYLOAD_TOO_LARGE` cho body vượt giới hạn, `415 UNSUPPORTED_MEDIA_TYPE` cho định dạng hoặc mã hóa không hỗ trợ, `429 TOO_MANY_REQUESTS` khi vượt ngưỡng, `503 RAG_UNAVAILABLE` khi service, provider hoặc index chưa sẵn sàng, `504 RAG_TIMEOUT` khi hết hạn và `500 INTERNAL_ERROR` cho lỗi ngoài dự kiến. Response lỗi và log của tuyến chat chỉ chứa thông tin đã định sẵn, giữ nội dung hội thoại, prompt và khóa API ở phía xử lý.
 
 Thẻ nguồn mở path được server trả về; không tự tạo URL từ văn bản answer. Phân biệt thiếu kết quả hợp lệ (200, candidates/citedProducts rỗng) với lỗi hạ tầng. Bộ test tương lai cần đo retrieval thật, kiểm tra trích dẫn, số liệu SKU, nguồn ẩn/xóa, dữ liệu thiếu, ngoài phạm vi, prompt injection và lỗi provider; tuần 7 chưa có số liệu chất lượng LLM.
