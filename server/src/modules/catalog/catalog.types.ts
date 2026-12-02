@@ -57,4 +57,5 @@ export interface NormalizedCatalogProduct {
 
 export interface ListCatalogProductsOptions {
   limit?: number;
+  productIds?: readonly string[];
 }

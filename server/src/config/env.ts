@@ -11,6 +11,9 @@ const envSchema = z.object({
   ADMIN_NAME: z.string().min(2).default("System Administrator"),
   ADMIN_EMAIL: z.email().default("admin@badminton.local"),
   ADMIN_PASSWORD: z.string().min(8).default("ChangeMe123!"),
+  RAG_LLM_API_KEY: z.string().trim().transform((value) => value || undefined).optional(),
+  RAG_CHAT_RATE_LIMIT: z.coerce.number().int().min(1).max(1000).default(10),
+  RAG_CHAT_TIMEOUT_MS: z.coerce.number().int().min(1).max(120_000).default(20_000),
 });
 
 const parsed = envSchema.safeParse(process.env);
