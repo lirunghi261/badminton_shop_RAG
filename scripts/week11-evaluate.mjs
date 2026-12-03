@@ -20,8 +20,8 @@ const checks = [
     passed: Object.values(sources).every((source) => !/^<<<<<<<|^=======|^>>>>>>>/m.test(source)),
   },
   {
-    name: "Assistant source is propagated to the message",
-    passed: /source:\s*reply\.source/.test(panel) && /message\.source/.test(panel),
+    name: "Assistant citations are propagated to the message",
+    passed: /citedProducts:\s*reply\.citedProducts/.test(panel) && /message\.citedProducts/.test(panel),
   },
   {
     name: "Top-k is capped at three products",
@@ -32,8 +32,9 @@ const checks = [
     passed: /product\.totalStock\s*>\s*0/.test(prompts),
   },
   {
-    name: "Result card builds the canonical product link",
-    passed: /paths\.productDetail\(product\.slug\)/.test(panel) && /productDetail:\s*\(slug: string\)\s*=>\s*`\/products\/\$\{slug\}`/.test(paths),
+    name: "Result card accepts only a canonical product path",
+    passed: /isSafeProductPath\(product\.path\)/.test(panel) && /to=\{product\.path\}/.test(panel)
+      && /productDetail:\s*\(slug: string\)\s*=>\s*`\/products\/\$\{slug\}`/.test(paths),
   },
   {
     name: "Product detail route is registered",

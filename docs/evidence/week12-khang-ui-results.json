@@ -1,0 +1,62 @@
+{
+  "checkedAt": "2026-12-03",
+  "scope": "Nguyen Phat Khang — Week 12 RAG chat client and UI states",
+  "results": [
+    {
+      "command": "npm run test:week-12-khang",
+      "result": "pass",
+      "passed": 9,
+      "total": 9,
+      "mode": "static source contract checks"
+    },
+    {
+      "command": "npm run test:week-11",
+      "result": "pass",
+      "passed": 8,
+      "total": 8,
+      "mode": "regression static checks for advisor Top-k/link safeguards"
+    },
+    {
+      "command": "npm run lint -w client",
+      "result": "pass"
+    },
+    {
+      "command": "npm run build -w client",
+      "result": "pass"
+    },
+    {
+      "command": "npm run test:week-12 -w server",
+      "result": "pass",
+      "passed": 10,
+      "total": 10,
+      "mode": "HTTP handler tests plus catalog-chat ranking/live-citation tests"
+    },
+    {
+      "command": "POST /api/rag/chat (MongoDB local)",
+      "result": "pass",
+      "status": 200,
+      "query": "Tìm vợt Yonex dưới 1,5 triệu",
+      "citedProducts": 2,
+      "mode": "live catalog service"
+    },
+    {
+      "command": "GET /api/products/:slug for returned citations",
+      "result": "pass",
+      "passed": 2,
+      "total": 2,
+      "status": 200
+    }
+  ],
+  "verifiedBehavior": [
+    "Client sends message plus at most six non-pending, non-failed history items to POST /api/rag/chat.",
+    "The UI renders answer, citedProducts, clarification fields, request IDs, API-specific errors, retry, and slow-request cancellation.",
+    "A product card only navigates to a server-provided local /products/<slug> path after client-side validation.",
+    "The default server bootstrap attaches a catalog chat service that ranks active products and rechecks live variants before citing them.",
+    "A live local MongoDB request returned two cited Yonex rackets; each returned product API path responded with HTTP 200."
+  ],
+  "notVerified": [
+    "Live browser click-through behavior against a running RAG service.",
+    "Retrieval quality from Vector Search or an LLM provider."
+  ],
+  "reason": "The default server bootstrap now wires createCatalogChatService(). A database connection and active catalog data are still required for end-to-end behavior."
+}

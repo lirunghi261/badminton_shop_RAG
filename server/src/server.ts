@@ -1,9 +1,11 @@
-import { app } from "./app.js";
+import { createApp } from "./app.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
+import { createCatalogChatService } from "./modules/rag/catalog-chat.service.js";
 
 async function bootstrap(): Promise<void> {
   await connectDatabase();
+  const app = createApp({ ragChat: createCatalogChatService() });
   const server = app.listen(env.PORT, () => {
     console.log(`API running at http://localhost:${env.PORT}`);
   });
@@ -23,4 +25,3 @@ bootstrap().catch((error) => {
   console.error("Unable to start API:", error);
   process.exit(1);
 });
-
