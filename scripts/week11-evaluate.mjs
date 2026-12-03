@@ -1,18 +1,19 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const root = resolve(new URL("..", import.meta.url).pathname);
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 function read(relativePath) {
   return readFileSync(resolve(root, relativePath), "utf8");
 }
 
 const panel = read("client/src/components/storefront/AdvisorChatPanel.tsx");
-const prompts = read("client/src/components/storefront/advisorPrompts.ts");
-const cartAction = read("client/src/components/storefront/AdvisorCartAction.tsx");
+const catalogChat = read("server/src/modules/rag/catalog-chat.service.ts");
+const liveProducts = read("server/src/modules/rag/rag-live-products.ts");
 const appRoutes = read("client/src/routes/AppRoutes.tsx");
 const paths = read("client/src/routes/paths.ts");
-const sources = { panel, prompts, cartAction, appRoutes, paths };
+const sources = { panel, catalogChat, liveProducts, appRoutes, paths };
 
 const checks = [
   {
@@ -25,11 +26,11 @@ const checks = [
   },
   {
     name: "Top-k is capped at three products",
-    passed: /\.slice\(0,\s*3\)/.test(prompts),
+    passed: /const recommendationLimit\s*=\s*3\b/.test(catalogChat) && /\.slice\(0,\s*recommendationLimit\)/.test(catalogChat),
   },
   {
     name: "Out-of-stock products are excluded from ranking",
-    passed: /product\.totalStock\s*>\s*0/.test(prompts),
+    passed: /product\.totalStock\s*>\s*0/.test(catalogChat) && /loadLiveProducts\(rankedIds,\s*\{\s*inStock:\s*true/.test(catalogChat),
   },
   {
     name: "Result card accepts only a canonical product path",
@@ -41,15 +42,13 @@ const checks = [
     passed: /path="products\/:slug"/.test(appRoutes),
   },
   {
-    name: "Add-to-cart revalidates the live product",
-    passed: /getStorefrontProduct\(product\.slug\)/.test(cartAction),
+    name: "Cited links use the current catalog slug",
+    passed: /listCatalogProducts\(\{ productIds \}\)/.test(liveProducts)
+      && /const path = `\/products\/\$\{product\.slug\}`/.test(liveProducts),
   },
   {
-    name: "Add-to-cart verifies product identity, SKU, stock, and price",
-    passed: /fresh\.id\s*!==\s*product\.id/.test(cartAction)
-      && /candidate\.sku\s*===\s*selection\.sku/.test(cartAction)
-      && /variant\.stock\s*<\s*1/.test(cartAction)
-      && /unitPrice\(fresh, variant\)\s*!==\s*selection\.price/.test(cartAction),
+    name: "Products without eligible live SKUs are excluded from citations",
+    passed: /if\s*\(!liveVariants\.length\)\s*return\s*\[\]/.test(liveProducts),
   },
 ];
 

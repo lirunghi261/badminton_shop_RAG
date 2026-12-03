@@ -1,6 +1,6 @@
 import { listCatalogProducts } from "../catalog/catalog.service.js";
 
-interface RagLiveProductFilters {
+export interface RagLiveProductFilters {
   brandSlug?: string;
   categorySlug?: string;
   minPrice?: number;

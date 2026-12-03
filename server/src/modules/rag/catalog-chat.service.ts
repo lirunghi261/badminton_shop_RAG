@@ -1,7 +1,7 @@
 import { listCatalogProducts } from "../catalog/catalog.service.js";
 import type { ListCatalogProductsOptions, NormalizedCatalogProduct } from "../catalog/catalog.types.js";
 import { RagChatUnavailableError, type RagChatService } from "./rag-chat.js";
-import { loadRagLiveProducts, type RagLiveProduct } from "./rag-live-products.js";
+import { loadRagLiveProducts, type RagLiveProduct, type RagLiveProductFilters } from "./rag-live-products.js";
 
 const recommendationLimit = 3;
 const ignoredTerms = new Set([
@@ -9,14 +9,13 @@ const ignoredTerms = new Set([
   "nguoi", "nhu", "san", "pham", "toi", "tu", "tu van", "va", "voi", "xin", "cau long",
 ]);
 
-interface LiveProductFilters {
-  maxPrice?: number;
-  inStock?: boolean;
-}
+const gripPattern = /\b(?:quan can|overgrips?)\b/;
+const sizeValue = /\bsize\s*[:=-]?\s*(\d{2}(?:[.,]\d+)?|(?:[2-5]x|x{1,3})[ls]|[sml])\b/;
+const sizeFollowUp = /^(?:(?:co|con)\s+)?size\b/;
 
 interface CatalogChatDependencies {
   listProducts: (options: ListCatalogProductsOptions) => Promise<NormalizedCatalogProduct[]>;
-  loadLiveProducts: (rankedProductIds: readonly string[], filters?: LiveProductFilters) => Promise<RagLiveProduct[]>;
+  loadLiveProducts: (rankedProductIds: readonly string[], filters?: RagLiveProductFilters) => Promise<RagLiveProduct[]>;
 }
 
 const productionDependencies: CatalogChatDependencies = {
@@ -38,15 +37,16 @@ function queryTerms(query: string): string[] {
 }
 
 function parseBudget(query: string): number | undefined {
-  const match = normalize(query).match(/(\d+(?:[.,]\d+)?)\s*(trieu|tr|m|nghin|k)\b/);
-  if (!match) return undefined;
+  const vnd = query.match(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+)\s*(?:vnd|dong|d|₫)(?![a-z0-9])/);
+  const scaled = vnd ? null : query.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(trieu|tr|m|nghin|ngan|k)\b/);
+  const rawAmount = vnd?.[1] ?? scaled?.[1];
+  if (!rawAmount) return undefined;
 
-  const rawAmount = match[1];
-  const unit = match[2];
-  if (!rawAmount || !unit) return undefined;
-  const amount = Number(rawAmount.replace(",", "."));
-  if (!Number.isFinite(amount) || amount <= 0) return undefined;
-  return ["trieu", "tr", "m"].includes(unit) ? Math.round(amount * 1_000_000) : Math.round(amount * 1_000);
+  const amount = vnd ? Number(rawAmount.replace(/[.,]/g, "")) : Number(rawAmount.replace(",", "."));
+  const unit = scaled?.[2];
+  const multiplier = vnd ? 1 : unit === "trieu" || unit === "tr" || unit === "m" ? 1_000_000 : 1_000;
+  const budget = Math.round(amount * multiplier);
+  return Number.isSafeInteger(budget) && budget >= 0 ? budget : undefined;
 }
 
 function productText(product: NormalizedCatalogProduct): string {
@@ -68,6 +68,7 @@ function scoreProduct(product: NormalizedCatalogProduct, normalizedQuery: string
   const name = normalize(product.name);
   const text = productText(product);
   let score = name.includes(normalizedQuery) ? 30 : 0;
+  if (gripPattern.test(normalizedQuery) && gripPattern.test(name)) score += 10;
 
   for (const term of terms) {
     if (name.includes(term)) score += 10;
@@ -79,7 +80,9 @@ function scoreProduct(product: NormalizedCatalogProduct, normalizedQuery: string
   return score;
 }
 
-function matchesRequestedProductType(product: NormalizedCatalogProduct, terms: readonly string[]): boolean {
+function matchesRequestedProductType(product: NormalizedCatalogProduct, query: string, terms: readonly string[]): boolean {
+  if (gripPattern.test(query)) return gripPattern.test(normalize(product.name));
+
   const requestedCategory = ["vot", "giay", "ao", "quan"].find((term) => terms.includes(term));
   if (!requestedCategory) return true;
   return normalize(`${product.categorySlug} ${product.categoryName ?? ""}`).includes(requestedCategory);
@@ -98,7 +101,8 @@ function matchesRequestedBrand(product: NormalizedCatalogProduct, terms: readonl
 }
 
 function hasShoppingIntent(normalizedQuery: string): boolean {
-  return /\b(vot|giay|ao|quan|phu kien|ong cau|day cuoc|quan can|tui|balo|cuoc)\b/.test(normalizedQuery);
+  return gripPattern.test(normalizedQuery)
+    || /\b(vot|giay|ao|quan|phu kien|ong cau|day cuoc|tui|balo|cuoc)\b/.test(normalizedQuery);
 }
 
 function clarification(missingFields: string[], answer: string) {
@@ -123,9 +127,17 @@ export function createCatalogChatService(
   dependencies: CatalogChatDependencies = productionDependencies,
 ): RagChatService {
   return async (input, { signal }) => {
-    const normalizedQuery = normalize(input.message);
-    const budget = parseBudget(input.message);
-    const terms = queryTerms(input.message);
+    const message = normalize(input.message);
+    const size = message.match(sizeValue)?.[1]?.toUpperCase().replace(",", ".");
+    const previousQuery = !hasShoppingIntent(message) && size && sizeFollowUp.test(message)
+      ? input.history.toReversed()
+        .filter(({ role }) => role === "user")
+        .map(({ content }) => normalize(content))
+        .find(hasShoppingIntent)
+      : undefined;
+    const normalizedQuery = previousQuery ?? message;
+    const budget = parseBudget(message) ?? (previousQuery ? parseBudget(previousQuery) : undefined);
+    const terms = queryTerms(normalizedQuery);
 
     if (!hasShoppingIntent(normalizedQuery)) {
       return clarification(
@@ -141,7 +153,7 @@ export function createCatalogChatService(
       const hasBrandConstraint = hasRequestedBrand(candidates, terms);
       const rankedIds = candidates
         .filter((product) => product.totalStock > 0)
-        .filter((product) => matchesRequestedProductType(product, terms))
+        .filter((product) => matchesRequestedProductType(product, normalizedQuery, terms))
         .filter((product) => !hasBrandConstraint || matchesRequestedBrand(product, terms))
         .map((product) => ({ product, score: scoreProduct(product, normalizedQuery, terms) }))
         .filter(({ score }) => score > 0)
@@ -150,21 +162,25 @@ export function createCatalogChatService(
 
       if (!rankedIds.length) {
         return clarification(
-          budget ? ["preference"] : ["budget", "preference"],
+          budget !== undefined ? ["preference"] : ["budget", "preference"],
           "Mình chưa tìm thấy sản phẩm đang bán khớp với yêu cầu này. Bạn có thể nói rõ hơn loại sản phẩm hoặc ngân sách không?",
         );
       }
 
       const citedProducts = (await dependencies.loadLiveProducts(rankedIds, {
         inStock: true,
-        ...(budget ? { maxPrice: budget } : {}),
+        ...(budget !== undefined ? { maxPrice: budget } : {}),
+        ...(size ? { variantAttributes: { size } } : {}),
       })).slice(0, recommendationLimit);
       throwIfAborted(signal);
 
       if (!citedProducts.length) {
+        if (size) {
+          return clarification(["preference"], `Mình chưa tìm thấy sản phẩm còn hàng đúng size ${size} theo yêu cầu. Bạn có thể đổi mẫu hoặc điều chỉnh ngân sách.`);
+        }
         return clarification(
-          budget ? ["budget"] : ["budget", "preference"],
-          budget
+          budget !== undefined ? ["budget"] : ["budget", "preference"],
+          budget !== undefined
             ? "Các sản phẩm phù hợp hiện không còn trong mức ngân sách này. Bạn có thể tăng ngân sách hoặc đổi ưu tiên không?"
             : "Mình chưa có sản phẩm còn bán phù hợp để trích nguồn. Bạn có thể nêu thêm ngân sách hoặc ưu tiên không?",
         );
