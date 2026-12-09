@@ -14,3 +14,4 @@ server/uploads/
 /baocao_tlcn
 /.tmp_diagrams
 /.tmp_baocao
+/server/.rag/

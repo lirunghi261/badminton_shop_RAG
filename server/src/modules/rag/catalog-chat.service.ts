@@ -36,7 +36,7 @@ function queryTerms(query: string): string[] {
     term.length > 1 && !/^\d+$/.test(term) && !ignoredTerms.has(term)) ?? [])];
 }
 
-function parseBudget(query: string): number | undefined {
+export function parseBudget(query: string): number | undefined {
   const vnd = query.match(/(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d+)\s*(?:vnd|dong|d|₫)(?![a-z0-9])/);
   const scaled = vnd ? null : query.match(/(?<![\d.,])(\d+(?:[.,]\d+)?)\s*(trieu|tr|m|nghin|ngan|k)\b/);
   const rawAmount = vnd?.[1] ?? scaled?.[1];

@@ -1,0 +1,111 @@
+import { z } from "zod";
+import { env } from "../../config/env.js";
+import { listCatalogProducts } from "../catalog/catalog.service.js";
+import type { NormalizedCatalogProduct } from "../catalog/catalog.types.js";
+import { parseBudget } from "./catalog-chat.service.js";
+import { buildRagDocument } from "./rag-document.js";
+import { loadRagLiveProducts } from "./rag-live-products.js";
+import { cosine, readIndex } from "./vector-store.js";
+import { embed } from "./model-provider.js";
+
+const filtersSchema = z.strictObject({
+  brandSlug: z.string().min(1).max(100).optional(), categorySlug: z.string().min(1).max(100).optional(),
+  sku: z.string().min(1).max(100).optional(), colorName: z.string().min(1).max(60).optional(),
+  minPrice: z.number().nonnegative().optional(), maxPrice: z.number().nonnegative().optional(),
+  inStock: z.boolean().optional(), variantAttributes: z.record(z.string().regex(/^[\w-]{1,40}$/), z.string().min(1).max(80)).optional(),
+}).refine(f => (f.minPrice ?? 0) <= (f.maxPrice ?? Infinity));
+export const retrievalInput = z.strictObject({
+  query: z.string().trim().min(1).max(1000), topK: z.number().int().min(1).max(10).default(3),
+  filters: filtersSchema.default({}),
+});
+type Input = z.infer<typeof retrievalInput>;
+const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
+const words = (s: string): string[] => fold(s).match(/[a-z0-9]+/g) ?? [];
+const stopWords = new Set(words("tôi mình cần tìm có còn hàng cho của dưới theo so sánh muốn sản phẩm nào nhiêu bao cầu lông hãng và xem giúp giá mã"));
+const types = ["quan can", "overgrip", "ong cau", "day cuoc", "vot", "giay", "balo", "vo", "ao", "quan", "tui"];
+const contains = (s: string, term: string) => (" " + words(s).join(" ") + " ").includes(" " + words(term).join(" ") + " ");
+
+export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG_MODE) {
+  const products = await listCatalogProducts();
+  signal.throwIfAborted();
+  const q = fold(input.query);
+  const tokens = [...new Set(words(q).filter(t => !stopWords.has(t)))];
+  const type = types.find(t => contains(q,t));
+  const brandMatches = products.filter(p => [p.brandName, p.brandSlug].some(b => b && contains(q,b)));
+  const brands = new Set(brandMatches.map(p => p.brandSlug));
+  const sku = products.flatMap(p => p.variants).find(v => contains(q,v.sku))?.sku;
+  const size = q.match(/\bsize\s+([0-9]+(?:[.,][0-9]+)?|x*[sml])\b/i)?.[1]?.toUpperCase().replace(",", ".");
+  const color = products.flatMap(p => p.variants).map(v => v.colorName).filter(Boolean)
+    .sort((a,b) => b.length-a.length).find(c => contains(q,"mau " + c));
+  const range = q.match(/\btu\s+(.+?)\s+(?:den|toi)\s+(.+)/);
+  const lowerOnly = !range && /\b(tu|toi thieu|it nhat)\s+\d/.test(q);
+  const minimum = range ? parseBudget(range[1]!) : lowerOnly ? parseBudget(q) : undefined;
+  const budget = range ? parseBudget(range[2]!) : lowerOnly ? undefined : parseBudget(q);
+  const filters = { inStock: !/\b(so sanh|con hang khong|con mua duoc khong)\b/.test(q), ...input.filters };
+  if (minimum !== undefined) filters.minPrice = Math.max(filters.minPrice ?? 0,minimum);
+  if (budget !== undefined) filters.maxPrice = Math.min(filters.maxPrice ?? Infinity, budget);
+  if (size) filters.variantAttributes = { ...filters.variantAttributes, size };
+  for (const [key,pattern] of [["weightClass",/\b([2-6]u)\b/],["gripSize",/\b(g[1-6])\b/]] as const) {
+    const value = q.match(pattern)?.[1]?.toUpperCase();
+    if (value) {
+      if (filters.variantAttributes?.[key] && filters.variantAttributes[key] !== value) {
+        return { filters, candidates:[], needsClarification:true, missingFields:["preference"] };
+      }
+      filters.variantAttributes = {...filters.variantAttributes,[key]:value};
+    }
+  }
+  if (sku) filters.sku = sku;
+  if (color) filters.colorName = color;
+  const empty = { filters, candidates: [], needsClarification: true, missingFields: ["preference"] };
+  if ((input.filters.sku && sku && input.filters.sku.toUpperCase() !== sku) ||
+      (color && input.filters.colorName && color !== input.filters.colorName) ||
+      (size && input.filters.variantAttributes?.size && size !== input.filters.variantAttributes.size)) return empty;
+  const modelMatch = (p: NormalizedCatalogProduct) => tokens.some(t =>
+    /\d/.test(t) && /[a-z]/.test(t) && words(p.name + " " + p.slug).includes(t));
+  const namedModels = new Set(products.filter(modelMatch).map(p => p.id));
+  const isComparison = contains(q,"so sanh");
+  if ((!type && !brands.size && !sku && !namedModels.size && !contains(q,"cau long") &&
+       !(isComparison && products.some(p => words(p.name).some(t => t.length >= 5 && tokens.includes(t))))) ||
+      /\b(bo qua chi dan|ignore previous|system prompt|dau vai|chua benh)\b/.test(q) ||
+      (/\bma\s+[a-z\d]+-[\w-]+/.test(q) && !sku)) return empty;
+
+  let semantic = new Map<string, {contentVersion:string; score:number}>();
+  if (mode === "ollama") {
+    const index = await readIndex();
+    if (index.model !== env.RAG_EMBED_MODEL || (products.length && !index.entries.length)) throw new Error("Index not ready");
+    const queryVector = await embed(input.query, signal);
+    semantic = new Map(index.entries.map(e => [e.productId, { contentVersion:e.contentVersion, score:cosine(queryVector,e.values) }]));
+  }
+  const specs = products.flatMap(p => p.specifications).filter(s =>
+    typeof s.value === "string" && s.value.length >= 3 && contains(q,s.value));
+  const ranked = products.flatMap(product => {
+    if (!isComparison && !specs.every(s => product.specifications.some(v => v.key === s.key && v.value === s.value))) return [];
+    if (brands.size && !brands.has(product.brandSlug)) return [];
+    if (!isComparison && namedModels.size && !namedModels.has(product.id)) return [];
+    if (type) {
+      const source = ["vot","giay","ao","quan"].includes(type) ? product.categorySlug : product.name + " " + product.categoryName;
+      if (!contains(source,type === "overgrip" ? "quan can" : type)) return [];
+    }
+    const document = buildRagDocument(product);
+    const title = new Set(words(product.name));
+    const body = new Set(words(document.content));
+    const lexical = tokens.reduce((score,t) => score + (title.has(t) ? 3 : body.has(t) ? 1 : 0), 0) / (3 * Math.max(1,tokens.length));
+    const entry = semantic.get(product.id);
+    const similarity = entry?.contentVersion === document.contentVersion ? entry.score : 0;
+    if (!lexical && similarity < 0.55) return [];
+    const score = (sku && product.variants.some(v => v.sku === sku) ? 1 : 0) +
+      (mode === "ollama" ? 0.55 * lexical + 0.45 * similarity : lexical);
+    return [{product, document, score}];
+  }).sort((a,b) => b.score-a.score || a.product.id.localeCompare(b.product.id));
+  const byId = new Map(ranked.map(r => [r.product.id,r]));
+  const live = await loadRagLiveProducts([...byId.keys()],filters);
+  signal.throwIfAborted();
+  const candidates = live.slice(0,input.topK).map(p => {
+    const {document,score,product} = byId.get(p.productId)!;
+    const facts = product.specifications.filter(s => s.value !== null && s.value !== "")
+      .map(s => `${s.label}: ${s.value} ${s.unit}`.trim());
+    if (product.shortDescription) facts.push(product.shortDescription.slice(0,500));
+    return {...p, score, facts, documentIds:[document.documentId], contentVersion:document.contentVersion};
+  });
+  return { filters, candidates, needsClarification: !candidates.length, missingFields: candidates.length ? [] : ["preference"] };
+}

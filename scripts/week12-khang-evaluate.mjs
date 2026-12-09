@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-const root = resolve(new URL("..", import.meta.url).pathname);
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
 
 function read(relativePath) {
   return readFileSync(resolve(root, relativePath), "utf8");
@@ -62,7 +64,7 @@ const checks = [
   {
     name: "Server contract enforces a six-message history and returns the same response fields",
     passed: /\)\.max\(6\)\.default\(\[\]\)/.test(serverContract)
-      && /data: \{ requestId, answer, citedProducts, needsClarification, missingFields \}/.test(serverContract),
+      && /data: \{ requestId, answer, citedProducts, needsClarification, missingFields(?:, filters)? \}/.test(serverContract),
   },
 ];
 

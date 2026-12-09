@@ -15,6 +15,7 @@ const chatInputSchema = z.strictObject({
 });
 
 interface RagChatResult {
+  filters?: object;
   answer: string;
   citedProducts: RagLiveProduct[];
   needsClarification: boolean;
@@ -115,11 +116,12 @@ function executeChat(service: RagChatService | undefined, timeoutMs: number): Re
     const timer = setTimeout(() => controller.abort(timeout), timeoutMs);
 
     try {
-      const { answer, citedProducts, needsClarification, missingFields } = await Promise.race([
+      const result = await Promise.race([
         cancelled,
         Promise.resolve().then(() => service(input.data, { requestId, signal })),
       ]);
-      response.json({ success: true, data: { requestId, answer, citedProducts, needsClarification, missingFields } });
+      const {answer, citedProducts, needsClarification, missingFields, filters} = result;
+      response.json({ success: true, data: { requestId, answer, citedProducts, needsClarification, missingFields, filters } });
     } catch (error) {
       if (response.destroyed || signal.reason === clientClosed) return;
       if (signal.reason === timeout) {

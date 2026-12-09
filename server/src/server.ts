@@ -2,10 +2,11 @@ import { createApp } from "./app.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
 import { createCatalogChatService } from "./modules/rag/catalog-chat.service.js";
+import { createGroundedChat } from "./modules/rag/grounded-chat.js";
 
 async function bootstrap(): Promise<void> {
   await connectDatabase();
-  const app = createApp({ ragChat: createCatalogChatService() });
+  const app = createApp({ ragChat: env.RAG_MODE === "ollama" ? createGroundedChat() : createCatalogChatService() });
   const server = app.listen(env.PORT, () => {
     console.log(`API running at http://localhost:${env.PORT}`);
   });

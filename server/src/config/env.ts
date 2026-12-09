@@ -12,6 +12,10 @@ const envSchema = z.object({
   ADMIN_EMAIL: z.email().default("admin@badminton.local"),
   ADMIN_PASSWORD: z.string().min(8).default("ChangeMe123!"),
   RAG_LLM_API_KEY: z.string().trim().transform((value) => value || undefined).optional(),
+  RAG_MODE: z.enum(["catalog", "ollama"]).default("catalog"),
+  RAG_OLLAMA_URL: z.url().default("http://127.0.0.1:11434"),
+  RAG_EMBED_MODEL: z.string().min(1).default("bge-m3"),
+  RAG_CHAT_MODEL: z.string().min(1).default("qwen2.5:7b"),
   RAG_CHAT_RATE_LIMIT: z.coerce.number().int().min(1).max(1000).default(10),
   RAG_CHAT_TIMEOUT_MS: z.coerce.number().int().min(1).max(120_000).default(20_000),
 });

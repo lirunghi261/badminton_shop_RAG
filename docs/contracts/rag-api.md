@@ -2,6 +2,8 @@
 
 ## Phạm vi và nguồn dữ liệu
 
+**Cập nhật tuần 10–12 của Dương.** Backend đã có `POST /api/rag/retrieve` và chế độ chat Ollama. Cấu hình mặc định tiếp tục dùng catalog. Cách bật mô hình, định dạng chỉ mục, số liệu nghiệm thu và giới hạn triển khai hiện tại nằm trong [hướng dẫn chạy RAG](../rag/week10-12-duong.md). Những mô tả Atlas và trạng thái chưa triển khai bên dưới ghi lại thiết kế ban đầu.
+
 Tuần 7 thống nhất cấu trúc giao tiếp. Tuần 12 đã mở tuyến chat với kiểm soát HTTP và gắn service tư vấn dựa trên catalog vào bootstrap server. Service xếp hạng sản phẩm active theo câu hỏi, rồi gọi `loadRagLiveProducts` để đọc lại SKU, giá và tồn kho trước khi trả nguồn. `/api/rag/preview` xuất catalog. Bộ câu hỏi sơ bộ nằm tại `docs/rag/week06-questions.json`.
 
 Luồng online: React → Express nhận diện ý định/điều kiện → embedding câu hỏi → Atlas Vector Search → lọc ứng viên hợp lệ → đọc Product Database theo productId/SKU → LLM tổng hợp → trả câu trả lời kèm nguồn.
