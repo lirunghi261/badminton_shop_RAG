@@ -6,6 +6,7 @@ import {
   ReloadOutlined,
   RobotOutlined,
   SendOutlined,
+  SwapOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { Button, Card, Input, Tag } from "antd";
@@ -20,6 +21,7 @@ import {
   type RagCitedProduct,
 } from "../../api/rag/chat.api";
 import { advisorSuggestions } from "./advisorPrompts";
+import { AdvisorCartAction } from "./AdvisorCartAction";
 import { formatCurrency } from "./productPresentation";
 
 interface ChatRequest {
@@ -105,6 +107,58 @@ function getFailureMessage(failure: ChatFailure): string {
     : "Không thể kết nối đến trợ lý. Hãy kiểm tra mạng rồi thử lại.";
 }
 
+function getProductComparison(product: RagCitedProduct) {
+  const availableVariants = product.liveVariants.filter((variant) => variant.stock > 0);
+  if (!availableVariants.length) return undefined;
+
+  return {
+    lowestPrice: Math.min(...availableVariants.map((variant) => variant.effectivePrice)),
+    stock: availableVariants.reduce((total, variant) => total + variant.stock, 0),
+  };
+}
+
+function ProductComparison({ products }: { products: RagCitedProduct[] }) {
+  const productsToCompare = products.slice(0, 3);
+  if (productsToCompare.length < 2) return null;
+
+  return (
+    <section className="advisor-product-comparison" aria-label={`So sánh ${productsToCompare.length} sản phẩm`}>
+      <div className="advisor-product-comparison-heading">
+        <SwapOutlined aria-hidden="true" />
+        <div>
+          <strong>So sánh {productsToCompare.length} sản phẩm</strong>
+          <span>Giá và tồn kho được lấy từ SKU đang bán.</span>
+        </div>
+      </div>
+      <div className="advisor-product-comparison-list">
+        {productsToCompare.map((product) => {
+          const comparison = getProductComparison(product);
+          const body = (
+            <>
+              <strong>{product.name}</strong>
+              {comparison ? (
+                <span>
+                  Giá từ {formatCurrency(comparison.lowestPrice)} · Còn {comparison.stock}
+                </span>
+              ) : <span>Chưa có SKU đang bán</span>}
+            </>
+          );
+
+          return isSafeProductPath(product.path) ? (
+            <Link className="advisor-product-comparison-item" key={product.productId} to={product.path}>
+              {body}
+            </Link>
+          ) : (
+            <div className="advisor-product-comparison-item unavailable" key={product.productId}>
+              {body}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function CitedProductCard({ product }: { product: RagCitedProduct }) {
   const variants = product.liveVariants.slice(0, 2);
   const body = (
@@ -131,9 +185,12 @@ function CitedProductCard({ product }: { product: RagCitedProduct }) {
   }
 
   return (
-    <Link className="advisor-cited-product" to={product.path}>
-      {body}
-    </Link>
+    <div className="advisor-cited-product-card">
+      <Link className="advisor-cited-product" to={product.path}>
+        {body}
+      </Link>
+      <AdvisorCartAction product={{ id: product.productId, slug: product.slug, name: product.name }} />
+    </div>
   );
 }
 
@@ -187,11 +244,14 @@ function AssistantMessage({
         </div>
       ) : null}
       {message.citedProducts?.length ? (
-        <div className="advisor-cited-products" aria-label="Sản phẩm được trích nguồn">
-          {message.citedProducts.map((product) => (
-            <CitedProductCard key={`${product.productId}-${product.slug}`} product={product} />
-          ))}
-        </div>
+        <>
+          <ProductComparison products={message.citedProducts} />
+          <div className="advisor-cited-products" aria-label="Sản phẩm được trích nguồn">
+            {message.citedProducts.map((product) => (
+              <CitedProductCard key={`${product.productId}-${product.slug}`} product={product} />
+            ))}
+          </div>
+        </>
       ) : message.requestId ? (
         <span className="advisor-empty-citations">Phản hồi này chưa có sản phẩm phù hợp để trích nguồn.</span>
       ) : null}
