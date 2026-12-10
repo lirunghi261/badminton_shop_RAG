@@ -50,7 +50,7 @@ test("only renders chosen current SKU facts, even if the user requests a differe
 });
 test("missing candidates, invented references and invalid fact indexes yield no claims", async () => {
   const cases = [
-    [async () => ({candidates:[]}), async () => assert.fail("unexpected model call")],
+    [async () => ({candidates:[], filters:{}}), async () => assert.fail("unexpected model call")],
     [search, async () => [{source:2,facts:[0]}]],
     [search, async () => [{source:0,facts:[999]}]],
   ];

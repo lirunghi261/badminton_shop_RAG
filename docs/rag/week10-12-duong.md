@@ -73,5 +73,16 @@ Bộ 32 câu trong `week10-evaluation.jsonl` có nhãn theo slug, hành vi mong 
 |---|---:|---:|---:|
 | Từ khóa ban đầu | 22/22 | 22/22 | 9/10 |
 | Sau điều chỉnh nhận diện mã | 22/22 | 22/22 | 10/10 |
+| Hybrid với Ollama và BGE-M3 | 22/22 | 22/22 | 10/10 |
 
-Đây là tập đánh giá phát triển có nhiều câu nêu rõ model. Đo lại với `RAG_MODE=ollama` sau khi tải hai mô hình và lập chỉ mục để lấy số liệu hybrid. Kiểm thử HTTP và bộ ca kiểm soát nguồn chạy bằng `npm.cmd run test:week-12 -w server`. Kết quả dùng mô hình thật cần nghiệm thu riêng trên máy đã bật Ollama.
+Đây là tập đánh giá phát triển có nhiều câu nêu rõ model. Số liệu hybrid đo khả năng truy xuất sản phẩm trong bộ 32 câu. Kiểm thử HTTP và bộ ca kiểm soát nguồn chạy bằng `npm.cmd run test:week-12 -w server` và đạt 19/19 ca.
+
+### Kiểm tra đổi ngân sách trên AI Advisor
+
+Ngày 10/12/2026, kiểm tra trên trình duyệt với MongoDB và Ollama (`bge-m3`, `qwen2.5:7b`). Gửi ba câu liên tiếp trong cùng hội thoại tại `/ai-advisor`.
+
+| Câu hỏi | Giới hạn API áp dụng | Kết quả trên giao diện |
+|---|---:|---|
+| Tìm vợt Yonex dưới 2 triệu | 2.000.000 đồng | Hai vợt Yonex có liên kết nguồn, giá 939.000 và 1.200.000 đồng |
+| Dưới 1 nghìn đồng thì sao? | 1.000 đồng | Báo chưa tìm thấy sản phẩm, không hiển thị liên kết nguồn |
+| Vậy tối đa 2 triệu | 2.000.000 đồng | Hiển thị lại hai vợt Yonex trong ngân sách |
