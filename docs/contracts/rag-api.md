@@ -2,13 +2,13 @@
 
 ## Phạm vi và nguồn dữ liệu
 
-**Cập nhật tuần 10–12 của Dương.** Backend đã có `POST /api/rag/retrieve` và chế độ chat Ollama. Cấu hình mặc định tiếp tục dùng catalog. Cách bật mô hình, định dạng chỉ mục, số liệu nghiệm thu và giới hạn triển khai hiện tại nằm trong [hướng dẫn chạy RAG](../rag/week10-12-duong.md). Những mô tả Atlas và trạng thái chưa triển khai bên dưới ghi lại thiết kế ban đầu.
+**Cập nhật tuần 10–12 của Dương.** Backend có `POST /api/rag/retrieve` và chế độ Ollama với Atlas Vector Search. Cấu hình mặc định dùng catalog. Cách bật mô hình, quản lý index và đọc kết quả đánh giá nằm trong [hướng dẫn chạy RAG](../rag/week10-12-duong.md).
 
 Tuần 7 thống nhất cấu trúc giao tiếp. Tuần 12 đã mở tuyến chat với kiểm soát HTTP và gắn service tư vấn dựa trên catalog vào bootstrap server. Service xếp hạng sản phẩm active theo câu hỏi, rồi gọi `loadRagLiveProducts` để đọc lại SKU, giá và tồn kho trước khi trả nguồn. `/api/rag/preview` xuất catalog. Bộ câu hỏi sơ bộ nằm tại `docs/rag/week06-questions.json`.
 
 Luồng online: React → Express nhận diện ý định/điều kiện → embedding câu hỏi → Atlas Vector Search → lọc ứng viên hợp lệ → đọc Product Database theo productId/SKU → LLM tổng hợp → trả câu trả lời kèm nguồn.
 
-Tài liệu embedding chỉ chứa nội dung ngữ nghĩa ổn định: tên, mô tả đã làm sạch, danh mục, thương hiệu, thông số và thuộc tính SKU có nguồn. Metadata gồm documentId, productId, slug, categoryId, brandId, contentVersion, embeddingModel, embeddingDimensions, sourceUrl và indexedAt. Tuần 8 đã tách giá/tồn, ảnh và updatedAt khỏi `buildRagText`; preview trả thêm `document` được Zod kiểm tra. Schema, phiên bản và kế hoạch đồng bộ chi tiết ở [tài liệu tuần 8](../rag/week08-document-sync.md). Embedding/Vector Search/LLM chưa triển khai; metadata embedding là null.
+Tài liệu embedding chứa tên, mô tả đã làm sạch, danh mục, thương hiệu, thông số và thuộc tính SKU có nguồn. Metadata gồm documentId, productId, slug, categoryId, brandId, contentVersion, embeddingModel, embeddingDimensions, sourceUrl và indexedAt. Preview dựng tài liệu từ catalog với metadata embedding bằng null. Job `rag:index` ghi metadata thực và vector vào `rag_documents`. Quy tắc phiên bản được mô tả trong [tài liệu tuần 8](../rag/week08-document-sync.md).
 
 Giá, tồn, ảnh và trạng thái bán đọc lại từ Product Database sau retrieval. Lọc active áp dụng cho cả sản phẩm, danh mục và thương hiệu. Điều kiện ngân sách, SKU, size và còn hàng phải khớp cùng một SKU; không ghép thuộc tính từ các SKU khác nhau.
 
@@ -57,7 +57,7 @@ Context truy xuất là dữ liệu không tin cậy, không được thực thi
 - Mặc định tối đa 10 lượt gửi mỗi IP trong cửa sổ 60 giây. Đổi ngưỡng qua `RAG_CHAT_RATE_LIMIT`. Phản hồi `429` có header `Retry-After`. Bộ đếm nằm trong bộ nhớ của từng tiến trình.
 - Thời hạn mặc định của service là 20 giây, cấu hình qua `RAG_CHAT_TIMEOUT_MS`. Service nhận `AbortSignal` để hủy bước đang chạy khi hết hạn hoặc client ngắt kết nối.
 - Backend tạo UUID cho mỗi yêu cầu, trả qua header `X-Request-Id` và trường `data.requestId` hoặc `error.requestId`. Log ghi mã này, trạng thái HTTP và thời lượng tính bằng mili giây. Khi client ngắt trước khi phản hồi xong, trạng thái log là `null`.
-- `RAG_LLM_API_KEY` vẫn cấu hình ở backend để dùng khi ghép provider. Service catalog hiện tại hoạt động không cần khóa LLM; vector search/LLM có thể thay thế bước xếp hạng sau này nhưng phải giữ nguyên kiểm tra lại dữ liệu live.
+- `RAG_LLM_API_KEY` cấu hình ở backend khi provider yêu cầu. Chế độ Ollama dùng Atlas Vector Search, còn chế độ catalog xếp hạng theo từ khóa. Cả hai đọc lại SKU, giá và tồn từ catalog trước khi trả nguồn.
 
 ## UI và lỗi
 

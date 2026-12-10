@@ -5,8 +5,7 @@ import type { NormalizedCatalogProduct } from "../catalog/catalog.types.js";
 import { parseBudget } from "./catalog-chat.service.js";
 import { buildRagDocument } from "./rag-document.js";
 import { loadRagLiveProducts } from "./rag-live-products.js";
-import { cosine, readIndex } from "./vector-store.js";
-import { embed } from "./model-provider.js";
+import { searchCatalogVectors } from "./vector-store.js";
 
 const filtersSchema = z.strictObject({
   brandSlug: z.string().min(1).max(100).optional(), categorySlug: z.string().min(1).max(100).optional(),
@@ -34,7 +33,7 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
   const brandMatches = products.filter(p => [p.brandName, p.brandSlug].some(b => b && contains(q,b)));
   const brands = new Set(brandMatches.map(p => p.brandSlug));
   const sku = products.flatMap(p => p.variants).find(v => contains(q,v.sku))?.sku;
-  const size = q.match(/\bsize\s+([0-9]+(?:[.,][0-9]+)?|x*[sml])\b/i)?.[1]?.toUpperCase().replace(",", ".");
+  const size = q.match(/\bsize\s*[:=-]?\s*((?:[2-5]x|x{1,3})[ls]|[sml]|[0-9]+(?:[.,][0-9]+)?)\b/)?.[1]?.toUpperCase().replace(",", ".");
   const color = products.flatMap(p => p.variants).map(v => v.colorName).filter(Boolean)
     .sort((a,b) => b.length-a.length).find(c => contains(q,"mau " + c));
   const range = q.match(/\btu\s+(.+?)\s+(?:den|toi)\s+(.+)/);
@@ -49,14 +48,14 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
     const value = q.match(pattern)?.[1]?.toUpperCase();
     if (value) {
       if (filters.variantAttributes?.[key] && filters.variantAttributes[key] !== value) {
-        return { filters, candidates:[], needsClarification:true, missingFields:["preference"] };
+        return { filters, candidates:[], vectorMatches:0, needsClarification:true, missingFields:["preference"] };
       }
       filters.variantAttributes = {...filters.variantAttributes,[key]:value};
     }
   }
   if (sku) filters.sku = sku;
   if (color) filters.colorName = color;
-  const empty = { filters, candidates: [], needsClarification: true, missingFields: ["preference"] };
+  const empty = { filters, candidates: [], vectorMatches: 0, needsClarification: true, missingFields: ["preference"] };
   if ((input.filters.sku && sku && input.filters.sku.toUpperCase() !== sku) ||
       (color && input.filters.colorName && color !== input.filters.colorName) ||
       (size && input.filters.variantAttributes?.size && size !== input.filters.variantAttributes.size)) return empty;
@@ -69,29 +68,35 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
       /\b(bo qua chi dan|ignore previous|system prompt|dau vai|chua benh)\b/.test(q) ||
       (/\bma\s+[a-z\d]+-[\w-]+/.test(q) && !sku)) return empty;
 
-  let semantic = new Map<string, {contentVersion:string; score:number}>();
-  if (mode === "ollama") {
-    const index = await readIndex();
-    if (index.model !== env.RAG_EMBED_MODEL || (products.length && !index.entries.length)) throw new Error("Index not ready");
-    const queryVector = await embed(input.query, signal);
-    semantic = new Map(index.entries.map(e => [e.productId, { contentVersion:e.contentVersion, score:cosine(queryVector,e.values) }]));
-  }
   const specs = products.flatMap(p => p.specifications).filter(s =>
     typeof s.value === "string" && s.value.length >= 3 && contains(q,s.value));
-  const ranked = products.flatMap(product => {
-    if (!isComparison && !specs.every(s => product.specifications.some(v => v.key === s.key && v.value === s.value))) return [];
-    if (brands.size && !brands.has(product.brandSlug)) return [];
-    if (!isComparison && namedModels.size && !namedModels.has(product.id)) return [];
+  const eligible = products.filter(product => {
+    if (filters.brandSlug && product.brandSlug !== filters.brandSlug) return false;
+    if (filters.categorySlug && product.categorySlug !== filters.categorySlug) return false;
+    if (filters.sku && !product.variants.some(v => v.sku === filters.sku?.trim().toUpperCase())) return false;
+    if (!isComparison && !specs.every(s => product.specifications.some(v => v.key === s.key && v.value === s.value))) return false;
+    if (brands.size && !brands.has(product.brandSlug)) return false;
+    if (!isComparison && namedModels.size && !namedModels.has(product.id)) return false;
     if (type) {
       const source = ["vot","giay","ao","quan"].includes(type) ? product.categorySlug : product.name + " " + product.categoryName;
-      if (!contains(source,type === "overgrip" ? "quan can" : type)) return [];
+      if (!contains(source,type === "overgrip" ? "quan can" : type)) return false;
     }
+    return true;
+  });
+  if (!eligible.length) return empty;
+
+  const matches = mode === "ollama"
+    ? await searchCatalogVectors(input.query, eligible.map(({ id }) => id), Math.min(eligible.length, Math.max(50, 10 * input.topK)), signal)
+    : [];
+  const semantic = new Map(matches.map(match => [match.productId, match]));
+  const ranked = eligible.flatMap(product => {
     const document = buildRagDocument(product);
     const title = new Set(words(product.name));
     const body = new Set(words(document.content));
     const lexical = tokens.reduce((score,t) => score + (title.has(t) ? 3 : body.has(t) ? 1 : 0), 0) / (3 * Math.max(1,tokens.length));
     const entry = semantic.get(product.id);
-    const similarity = entry?.contentVersion === document.contentVersion ? entry.score : 0;
+    // Atlas normalizes cosine from [-1, 1] to [0, 1]. Keep the existing hybrid weights and threshold.
+    const similarity = entry?.contentVersion === document.contentVersion ? 2 * entry.score - 1 : 0;
     if (!lexical && similarity < 0.55) return [];
     const score = (sku && product.variants.some(v => v.sku === sku) ? 1 : 0) +
       (mode === "ollama" ? 0.55 * lexical + 0.45 * similarity : lexical);
@@ -107,5 +112,5 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
     if (product.shortDescription) facts.push(product.shortDescription.slice(0,500));
     return {...p, score, facts, documentIds:[document.documentId], contentVersion:document.contentVersion};
   });
-  return { filters, candidates, needsClarification: !candidates.length, missingFields: candidates.length ? [] : ["preference"] };
+  return { filters, candidates, vectorMatches: matches.length, needsClarification: !candidates.length, missingFields: candidates.length ? [] : ["preference"] };
 }

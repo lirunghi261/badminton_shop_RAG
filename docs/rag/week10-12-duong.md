@@ -16,6 +16,7 @@
    RAG_MODE=ollama
    RAG_OLLAMA_URL=http://127.0.0.1:11434
    RAG_EMBED_MODEL=bge-m3
+   RAG_EMBED_DIMENSIONS=1024
    RAG_CHAT_MODEL=qwen2.5:7b
    RAG_CHAT_TIMEOUT_MS=120000
    ```
@@ -24,7 +25,7 @@
 
    ```powershell
    npm.cmd run rag:index -w server
-   npm.cmd run rag:evaluate -w server -- --split tuning
+   npm.cmd run rag:evaluate -w server -- --split evaluation
    npm.cmd run dev
    ```
 
@@ -45,7 +46,9 @@ Mỗi sản phẩm công khai ứng với một document có `productId`, `slug`
 
 Xuất lại dữ liệu từ thư mục gốc bằng `npm.cmd run rag:plan -- --output ../docs/rag/week10-products.json`. Mã sản phẩm và đường dẫn của bản đã kiểm tra giữ nguyên. Có 30 tài liệu đổi `contentVersion` sau khi bỏ câu mẫu. Chạy lại job index để cập nhật vector tương ứng. Giá và tồn lấy từ biến thể tại lúc truy vấn.
 
-BGE-M3 tạo vector cho câu hỏi và nội dung sản phẩm. Backend lưu snapshot trên đĩa ở `server/.rag/index.json` và tìm cosine trên toàn bộ vector, phù hợp quy mô catalog demo. Chạy lại job sau khi cập nhật catalog. Job dùng lại vector khi model và phiên bản nội dung khớp, bỏ sản phẩm đã ngừng bán và chỉ thay snapshot sau khi hoàn thành. Chạy một job tại một thời điểm trên máy có cùng thư mục chỉ mục với backend. Nếu thay trọng số dưới cùng một tag, dùng tag phiên bản mới khi dựng lại index.
+BGE-M3 tạo vector 1.024 chiều cho câu hỏi và nội dung sản phẩm. `rag:index` ghi vào `rag_documents` và tạo Atlas Vector Search index `rag_product_vectors` với cosine. Job chuẩn bị embedding trước khi ghi, dùng lại vector khi model, số chiều và phiên bản nội dung khớp, rồi chuyển document rời catalog công khai sang `inactive` và bỏ vector. Chạy lại job sau khi cập nhật catalog. Nếu thay trọng số, dùng tag phiên bản mới. Cấu hình index hiện có phải khớp với số chiều của model.
+
+Ở chế độ `ollama`, backend dùng `$vectorSearch` trên các ứng viên thuộc catalog công khai, lọc theo phiên bản schema và model, rồi kết hợp điểm vector với tên và SKU. Backend đọc lại giá, tồn và thuộc tính như size `2XL` từ cùng một SKU trước khi lấy `topK`. Tài khoản truy xuất cần quyền `find` trên các collection đọc và `listSearchIndexes` trên `rag_documents`. Tài khoản chạy job cần thêm quyền ghi collection và quyền tạo search index nếu chưa được khởi tạo. [MongoDB Vector Search](https://www.mongodb.com/docs/vector-search/query/aggregation-stages/vector-search-stage/)
 
 ## Luồng trả lời
 
@@ -54,11 +57,12 @@ sequenceDiagram
   participant U as AI Advisor
   participant S as Express
   participant M as Ollama
-  participant D as Catalog MongoDB
+  participant D as Catalog MongoDB Atlas
   U->>S: Câu hỏi và lịch sử ngắn
   S->>D: Đọc catalog công khai và nhận diện bộ lọc
   S->>M: Embedding câu hỏi
-  S->>S: Xếp hạng theo cosine, tên model và SKU
+  S->>D: Atlas Vector Search với embedding câu hỏi
+  S->>S: Kết hợp điểm vector, tên model và SKU
   S->>D: Đọc lại giá, tồn và lọc cùng SKU
   S->>M: Chọn nguồn và dữ kiện hỗ trợ từ context
   S->>S: Kiểm tra chỉ số nguồn và dữ kiện
@@ -78,6 +82,12 @@ npm.cmd run rag:evaluate -w server -- --split tuning
 npm.cmd run rag:evaluate -w server -- --split evaluation
 npm.cmd run test:week-10-rag -w server
 ```
+
+Báo cáo JSON ghi chế độ, model, số chiều, số câu có kết quả vector, Hit@5 và Precision@5. Hit@5 là tỷ lệ câu có ít nhất một nguồn đúng trong năm kết quả đầu. Precision@5 chia số nguồn đúng cho năm vị trí trên mỗi câu có đáp án, kể cả khi trả ít hơn năm kết quả. Câu không có đáp án được kiểm tra riêng bằng số lần trả rỗng đúng. Mục tiêu nghiệm thu Hit@5 là ít nhất 80% trên tập đánh giá ở chế độ `ollama`.
+
+Ngày 10/12/2026, index Atlas `rag_product_vectors` báo `READY` với 31 sản phẩm. Lần đồng bộ kế tiếp dùng lại cả 31 vector. Tập đánh giá độc lập gồm 14 câu chạy với BGE-M3 1.024 chiều. Hit@5 đạt **100% (9/9)**, Precision@5 đạt **22,2% (10/45)** và **5/5** câu không có nguồn được trả rỗng đúng. Atlas trả kết quả vector cho 10 câu trước khi lọc theo SKU. `POST /api/rag/retrieve` với “Áo Yonex size 2XL” trả `200` và chỉ chứa `YX-OB26147-ORG-2XL` còn hàng.
+
+Tập chỉnh tham số gồm 32 câu cũng chạy với cùng index và model. Hit@5 đạt 100% (22/22), Precision@5 đạt 22,7% (25/110) và 10/10 câu không có nguồn được trả rỗng đúng.
 
 Sau khi dọn văn bản, chạy lại chế độ tra cứu catalog trên MongoDB Atlas. Cột “Đủ nguồn trong top 3” yêu cầu cả hai nguồn xuất hiện với câu so sánh. Kết quả này kiểm tra danh sách sản phẩm truy xuất. Giá, tồn và câu trả lời hoàn chỉnh cần kiểm tra qua luồng chat.
 

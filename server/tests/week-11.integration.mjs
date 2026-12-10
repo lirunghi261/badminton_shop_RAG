@@ -7,6 +7,10 @@ import { loadRagLiveProducts } from "../dist/modules/rag/rag-live-products.js";
 
 const uri = process.env.TEST_MONGODB_URI;
 assert.ok(uri, "Set TEST_MONGODB_URI to an isolated MongoDB server.");
+process.env.MONGODB_URI = uri;
+process.env.JWT_ACCESS_SECRET = randomUUID();
+process.env.JWT_REFRESH_SECRET = randomUUID();
+const { retrieve } = await import("../dist/modules/rag/retrieval.js");
 
 test("Week 11 RAG live SKU lookup", async (t) => {
   const dbName = `test_week11_${randomUUID().replaceAll("-", "")}`;
@@ -89,6 +93,23 @@ test("Week 11 RAG live SKU lookup", async (t) => {
     assert.deepEqual(await loadRagLiveProducts([shoeId], { ...filters, categorySlug: "vot" }), []);
     const [current] = await loadRagLiveProducts([shoeId], { ...filters, sku: " shoe-white-42 ", colorName: "Trắng" });
     assert.deepEqual(current.liveVariants, [{ sku: "SHOE-WHITE-42", effectivePrice: 120000, stock: 2 }]);
+  });
+
+  await t.test("retrieval returns only eligible 2XL apparel SKUs", async () => {
+    const { insertedId: apparel } = await categories.insertOne({ name: "Áo", slug: "ao", status: "active" });
+    await products.insertMany([
+      item("ao-victor-a", { category: apparel, name: "Áo Victor A", variants: [
+        variant("A-XL", "XL", "Đen", 4), variant("A-2XL", "2XL", "Đen", 2),
+      ] }),
+      item("ao-victor-b", { category: apparel, name: "Áo Victor B", variants: [
+        variant("B-XL", "XL", "Đen", 3), variant("B-2XL", "2XL", "Đen", 0),
+      ] }),
+    ]);
+    const result = await retrieve({ query: "Áo Victor size 2XL", topK: 5, filters: {} }, AbortSignal.timeout(5000), "catalog");
+    assert.equal(result.filters.variantAttributes.size, "2XL");
+    assert.deepEqual(result.candidates.map(({ slug, liveVariants }) => [slug, liveVariants.map(({ sku }) => sku)]), [
+      ["ao-victor-a", ["A-2XL"]],
+    ]);
   });
 
   await t.test("rechecks price, availability, slug and visibility after candidate ranking", async () => {

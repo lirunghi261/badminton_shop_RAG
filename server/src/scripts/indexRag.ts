@@ -6,8 +6,9 @@ import { indexCatalog } from "../modules/rag/vector-store.js";
 try {
   await mongoose.connect(env.MONGODB_URI, { autoIndex: false, autoCreate: false, serverSelectionTimeoutMS: 10000 });
   console.log(await indexCatalog(await listCatalogProducts()));
-} catch {
-  console.error("Indexing failed. Check MongoDB, Ollama embedding model and server/.rag access.");
+} catch (error) {
+  const reason = error instanceof Error ? error.constructor.name : "UnknownError";
+  console.error(`Atlas indexing failed (${reason}). Check MongoDB access, the Atlas index configuration and the Ollama embedding model.`);
   process.exitCode = 1;
 } finally {
   await mongoose.disconnect();

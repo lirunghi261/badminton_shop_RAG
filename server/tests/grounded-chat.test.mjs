@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createGroundedChat } from "../dist/modules/rag/grounded-chat.js";
-import { cosine } from "../dist/modules/rag/vector-store.js";
 import { RagChatUnavailableError } from "../dist/modules/rag/rag-chat.js";
 import { parseBudget } from "../dist/modules/rag/catalog-chat.service.js";
 
@@ -63,9 +62,4 @@ test("missing candidates, invented references and invalid fact indexes yield no 
 test("provider failure is reported as unavailable", async () => {
   const chat = createGroundedChat(search,async () => {throw Error("provider offline")});
   await assert.rejects(chat(input,context),RagChatUnavailableError);
-});
-test("cosine uses normalized direction and rejects incompatible dimensions", () => {
-  assert.equal(cosine([3,0],[2,0]),1);
-  assert.equal(cosine([3,0],[0,1]),0);
-  assert.throws(() => cosine([1],[1,0]));
 });
