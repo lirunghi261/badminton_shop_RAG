@@ -30,6 +30,25 @@ test("chatbot shows sources, compares products, and selects a live SKU", async (
   await expect(firstSource.getByText("Đã thêm 1 sản phẩm vào giỏ.")).toBeVisible();
 });
 
+test("bag suggestion returns only bag product sources", async ({ page }) => {
+  await page.goto("/ai-advisor");
+
+  const bagSuggestion = "Cần túi 2 vợt có ngăn giày, khoảng 1,5 triệu.";
+  const chatResponse = page.waitForResponse((response) =>
+    response.url().includes("/api/rag/chat") && response.request().method() === "POST" && response.status() === 200,
+  );
+  await page.getByRole("button", { name: bagSuggestion }).click();
+  await chatResponse;
+
+  const sources = page.locator(".advisor-cited-product-card");
+  await expect(sources.first()).toBeVisible();
+  await expect(sources).toHaveCount(2);
+  for (const text of await sources.allTextContents()) {
+    expect(text).toContain("Túi cầu lông");
+    expect(text).not.toContain("Vợt cầu lông");
+  }
+});
+
 test("customer can complete an order and receives protected session cookies", async ({ page }) => {
   const unique = Date.now().toString();
   const email = `e2e-${unique}@example.test`;
@@ -99,7 +118,7 @@ test("chat recovers from a network failure", async ({ page }) => {
 test("advisor remains usable at desktop and mobile widths", async ({ page }) => {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
     await page.setViewportSize(viewport);
-    await page.goto("/ai-advisor");
+    await page.goto("/ai-advisor", { waitUntil: "domcontentloaded" });
     await expect(page.getByRole("heading", { name: "Tư vấn dụng cụ cầu lông" })).toBeVisible({ timeout: 20_000 });
     await expect(page.getByPlaceholder("Ví dụ: Tôi mới chơi, ngân sách 2 triệu, cần vợt dễ đánh")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);

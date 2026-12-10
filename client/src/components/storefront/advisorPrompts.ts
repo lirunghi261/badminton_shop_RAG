@@ -5,14 +5,14 @@ export const advisorSuggestions = [
   "Tôi mới chơi, cổ tay yếu, chọn vợt nào dưới 1,5 triệu?",
   "Tôi đánh đôi, cần vợt Yonex dưới 2 triệu.",
   "Giày bám sân cho chân bè, giá dưới 1,8 triệu?",
-  "Cần túi 2 vợt có ngăn giày, khoảng 700 nghìn.",
+  "Cần túi 2 vợt có ngăn giày, khoảng 1,5 triệu.",
 ];
 
 export const advisorShoppingQuestions = [
   "Tôi mới tập 2 buổi mỗi tuần, cổ tay yếu, nên chọn vợt dễ đánh dưới 1,5 triệu?",
   "Tôi đánh đôi thiên về phản tạt, cần vợt Yonex dưới 2 triệu.",
   "Giày nào bám sân tốt cho chân bè, size 42, giá dưới 1,8 triệu?",
-  "Tôi cần túi đựng 2 vợt có ngăn giày, ngân sách khoảng 700 nghìn.",
+  "Tôi cần túi đựng 2 vợt có ngăn giày, ngân sách khoảng 1,5 triệu.",
   "Tư vấn vợt công thủ toàn diện cho lực cổ tay trung bình, tầm 2-3 triệu.",
   "Người mới đi tập cần mua thêm những phụ kiện nào?",
 ];
