@@ -84,15 +84,34 @@ export async function listCatalogProducts(
   return products.map(normalizeCatalogProduct);
 }
 
+const seedDescriptionBoilerplate = [
+  "Thương hiệu chính hãng trong danh mục cầu lông.",
+  "Có SKU và tồn kho riêng cho từng màu sắc, kích cỡ hoặc thông số.",
+  "Giá bán là dữ liệu tham khảo tại thời điểm tạo bộ dữ liệu mẫu.",
+  "Xem nguồn tham khảo tại ShopVNB",
+];
+
 export function buildRagText(product: NormalizedCatalogProduct): string {
+  const seedHeading = `Giới thiệu ${product.name}`;
+  const isSeedDescription = seedDescriptionBoilerplate.some((phrase) => product.description.includes(phrase));
+  const description = isSeedDescription && product.description.startsWith(seedHeading + " ")
+    ? product.description.slice(seedHeading.length + 1)
+    : product.description;
+  const details = seedDescriptionBoilerplate
+    .reduce((text, phrase) => text.replaceAll(phrase, " "), description)
+    .replace(/\s+/g, " ")
+    .trim();
+
   const lines = [
     `Tên sản phẩm: ${product.name}`,
     `Thương hiệu: ${product.brandName ?? "Chưa có dữ liệu"}`,
     `Danh mục: ${product.categoryName ?? "Chưa có dữ liệu"}`,
     `Mô tả ngắn: ${product.shortDescription || "Chưa có dữ liệu"}`,
-    `Mô tả: ${product.description || "Chưa có dữ liệu"}`,
-    "Thông số kỹ thuật:",
   ];
+  if (details !== product.shortDescription || !details) {
+    lines.push(`Mô tả: ${details || "Chưa có dữ liệu"}`);
+  }
+  lines.push("Thông số kỹ thuật:");
 
   if (product.specifications.length > 0) {
     lines.push(

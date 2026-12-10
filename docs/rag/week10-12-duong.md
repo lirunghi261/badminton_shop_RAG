@@ -24,7 +24,7 @@
 
    ```powershell
    npm.cmd run rag:index -w server
-   npm.cmd run rag:evaluate -w server
+   npm.cmd run rag:evaluate -w server -- --split tuning
    npm.cmd run dev
    ```
 
@@ -41,7 +41,9 @@ Nếu nhận 503, kiểm tra MongoDB, `ollama list` và chạy lại job index. 
 
 ## Tài liệu và chỉ mục
 
-Mỗi sản phẩm công khai ứng với một document có `productId`, `slug`, đường dẫn, thương hiệu, danh mục và `contentVersion`. Job sử dụng lại `buildRagDocument` và văn bản đã loại HTML. Xuất tập văn bản có nguồn bằng `npm.cmd run rag:plan -- --output rag-documents.json`. Giá và tồn lấy từ biến thể tại lúc truy vấn.
+Mỗi sản phẩm công khai ứng với một document có `productId`, `slug`, đường dẫn, thương hiệu, danh mục và `contentVersion`. Bản [dữ liệu Tuần 10](week10-products.json) có 31 tài liệu. Văn bản bỏ HTML, các câu mẫu từ dữ liệu demo và phần mô tả dài trùng với mô tả ngắn. Các thông số và thuộc tính SKU được giữ theo catalog. Mỗi tài liệu ngắn gắn với một sản phẩm nên dùng nguyên tài liệu làm đơn vị truy xuất.
+
+Xuất lại dữ liệu từ thư mục gốc bằng `npm.cmd run rag:plan -- --output ../docs/rag/week10-products.json`. Mã sản phẩm và đường dẫn của bản đã kiểm tra giữ nguyên. Có 30 tài liệu đổi `contentVersion` sau khi bỏ câu mẫu. Chạy lại job index để cập nhật vector tương ứng. Giá và tồn lấy từ biến thể tại lúc truy vấn.
 
 BGE-M3 tạo vector cho câu hỏi và nội dung sản phẩm. Backend lưu snapshot trên đĩa ở `server/.rag/index.json` và tìm cosine trên toàn bộ vector, phù hợp quy mô catalog demo. Chạy lại job sau khi cập nhật catalog. Job dùng lại vector khi model và phiên bản nội dung khớp, bỏ sản phẩm đã ngừng bán và chỉ thay snapshot sau khi hoàn thành. Chạy một job tại một thời điểm trên máy có cùng thư mục chỉ mục với backend. Nếu thay trọng số dưới cùng một tag, dùng tag phiên bản mới khi dựng lại index.
 
@@ -67,7 +69,24 @@ Mô hình chọn bằng chứng bằng JSON có schema. Backend chỉ hiển th�
 
 ## Kiểm chứng
 
-Bộ 32 câu trong `week10-evaluation.jsonl` có nhãn theo slug, hành vi mong đợi, câu hỏi mã/SKU, ngân sách, thông số, so sánh, thiếu thông tin và ngoài phạm vi. Script in top 3 từng câu, cờ đủ nguồn mong đợi, Hit@1, Hit@3 và số trường hợp trả rỗng đúng. Hit@k tính trên 22 câu có nguồn. Kết quả trên catalog thay đổi theo giá và tồn thực tế.
+Giữ 32 câu đã dùng để chỉnh hệ thống trong [tập chỉnh tham số](week10-tuning.jsonl). [Tập đánh giá](week10-evaluation.jsonl) có 14 câu mới, không trùng câu hỏi hoặc nguồn mong đợi với tập chỉnh tham số. Hai tập có nhãn, nguồn và hành vi mong đợi, gồm tình huống thiếu thông tin và ngoài phạm vi.
+
+Chạy riêng từng tập với chế độ truy xuất đã cấu hình. Lệnh mặc định dùng tập chỉnh tham số. Chạy tập đánh giá sau khi chốt cấu hình.
+
+```powershell
+npm.cmd run rag:evaluate -w server -- --split tuning
+npm.cmd run rag:evaluate -w server -- --split evaluation
+npm.cmd run test:week-10-rag -w server
+```
+
+Sau khi dọn văn bản, chạy lại chế độ tra cứu catalog trên MongoDB Atlas. Cột “Đủ nguồn trong top 3” yêu cầu cả hai nguồn xuất hiện với câu so sánh. Kết quả này kiểm tra danh sách sản phẩm truy xuất. Giá, tồn và câu trả lời hoàn chỉnh cần kiểm tra qua luồng chat.
+
+| Tập | Số câu | Hit@1 | Hit@3 | Đủ nguồn trong top 3 | Trả rỗng đúng |
+|---|---:|---:|---:|---:|---:|
+| Chỉnh tham số | 32 | 22/22 | 22/22 | 22/22 | 10/10 |
+| Đánh giá | 14 | 9/9 | 9/9 | 9/9 | 5/5 |
+
+Kết quả dưới đây được đo trước khi dọn dữ liệu, trên 32 câu hiện dùng để chỉnh tham số.
 
 | Chế độ đo trên catalog thật | Hit@1 | Hit@3 | Trả rỗng đúng |
 |---|---:|---:|---:|

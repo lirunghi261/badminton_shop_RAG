@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "rag:index": "tsx src/scripts/indexRag.ts",
-    "rag:evaluate": "tsx src/scripts/evaluateRag.ts",
+    "rag:evaluate": "npm run build --silent && node dist/scripts/evaluateRag.js",
+    "test:week-10-rag": "npm run build && node --test tests/week-10-rag.test.mjs",
     "test:week-12": "npm run build && node --test tests/week-12.integration.mjs tests/catalog-chat.service.test.mjs tests/grounded-chat.test.mjs",
     "test:week-11": "npm run build && node --test tests/week-11.integration.mjs",
     "test:week-10": "npm run build && node --test tests/week-10.integration.mjs",
