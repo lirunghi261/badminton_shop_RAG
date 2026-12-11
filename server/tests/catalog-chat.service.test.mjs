@@ -65,6 +65,18 @@ const shoeProduct = {
   categoryName: "Giày cầu lông",
 };
 
+const bagProduct = {
+  ...catalogProduct,
+  id: "665555555555555555555555",
+  slug: "tui-cau-long-victor-br2205",
+  name: "Túi cầu lông Victor BR2205",
+  categoryId: "category-bag",
+  categorySlug: "tui-vot-cau-long",
+  categoryName: "Túi vợt cầu lông",
+  basePrice: 1_000_000,
+  effectivePrice: 1_000_000,
+};
+
 test("catalog chat returns live, ranked citations for a product request", async () => {
   let rankedIds;
   let receivedFilters;
@@ -95,6 +107,34 @@ test("catalog chat returns live, ranked citations for a product request", async 
   assert.deepEqual(result.missingFields, []);
   assert.equal(result.citedProducts[0]?.path, `/products/${catalogProduct.slug}`);
   assert.match(result.answer, /Astrox 10/);
+});
+
+test("catalog chat prioritizes a bag when its description includes the word vợt", async () => {
+  let rankedIds;
+  const service = createCatalogChatService({
+    listProducts: async () => [catalogProduct, bagProduct],
+    loadLiveProducts: async (ids, filters) => {
+      rankedIds = ids;
+      assert.deepEqual(filters, { inStock: true, maxPrice: 1_500_000 });
+      return [{
+        productId: bagProduct.id,
+        slug: bagProduct.slug,
+        name: bagProduct.name,
+        path: `/products/${bagProduct.slug}`,
+        sourceUrl: `/products/${bagProduct.slug}`,
+        liveVariants: [{ sku: "VT-BR2205-WHT", effectivePrice: 1_000_000, stock: 7 }],
+      }];
+    },
+  });
+
+  const result = await service(
+    { message: "Cần túi 2 vợt có ngăn giày, khoảng 1,5 triệu", history: [] },
+    { requestId: "test-request", signal: new AbortController().signal },
+  );
+
+  assert.deepEqual(rankedIds, [bagProduct.id]);
+  assert.equal(result.needsClarification, false);
+  assert.equal(result.citedProducts[0]?.productId, bagProduct.id);
 });
 
 test("catalog chat asks for clarification instead of inventing a citation", async () => {

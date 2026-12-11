@@ -83,7 +83,10 @@ function scoreProduct(product: NormalizedCatalogProduct, normalizedQuery: string
 function matchesRequestedProductType(product: NormalizedCatalogProduct, query: string, terms: readonly string[]): boolean {
   if (gripPattern.test(query)) return gripPattern.test(normalize(product.name));
 
-  const requestedCategory = ["vot", "giay", "ao", "quan"].find((term) => terms.includes(term));
+  // Order matters: a request such as "túi 2 vợt" is for a bag, not a racket.
+  // Check the specific carrying-apparel categories before the generic word "vợt".
+  const requestedCategory = ["tui", "balo", "vay", "giay", "ao", "quan", "vot"]
+    .find((term) => terms.includes(term));
   if (!requestedCategory) return true;
   return normalize(`${product.categorySlug} ${product.categoryName ?? ""}`).includes(requestedCategory);
 }

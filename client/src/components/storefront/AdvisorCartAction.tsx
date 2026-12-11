@@ -9,12 +9,18 @@ import { useCart } from "../../cart/useCart";
 import { paths } from "../../routes/paths";
 import { formatCurrency, getVariantName, getVariantPricing } from "./productPresentation";
 
+interface AdvisorCartProductHint {
+  id: string;
+  slug: string;
+  name: string;
+}
+
 function unitPrice(product: StorefrontProduct, variant: StorefrontProductVariant) {
   const { salePrice, regularPrice } = getVariantPricing(product, variant);
   return salePrice ?? regularPrice;
 }
 
-export function AdvisorCartAction({ product }: { product: StorefrontProduct }) {
+export function AdvisorCartAction({ product }: { product: AdvisorCartProductHint }) {
   const { items, addProduct } = useCart();
   const { message } = App.useApp();
   const [current, setCurrent] = useState<StorefrontProduct>();
@@ -94,8 +100,8 @@ export function AdvisorCartAction({ product }: { product: StorefrontProduct }) {
         current?.variants.some((variant) => variant.stock >= 1) ? (
           <div className="advisor-cart-controls">
             <Select
-              aria-label={`Phiên bản của ${product.name}`}
-              placeholder="Chọn phiên bản"
+              aria-label={`SKU của ${product.name}`}
+              placeholder="Chọn SKU"
               value={sku}
               disabled={check.isPending}
               onChange={(value) => { setSku(value); setNotice(undefined); }}
@@ -122,7 +128,7 @@ export function AdvisorCartAction({ product }: { product: StorefrontProduct }) {
           </div>
         ) : (
           <Button size="small" loading={check.isPending} onClick={() => verify(null)}>
-            {current ? "Kiểm tra lại tồn kho" : "Chọn phiên bản"}
+            {current ? "Kiểm tra lại tồn kho" : "Chọn SKU"}
           </Button>
         )
       )}

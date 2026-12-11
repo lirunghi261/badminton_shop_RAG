@@ -11,9 +11,10 @@ function read(relativePath) {
 
 const api = read("client/src/api/rag/chat.api.ts");
 const panel = read("client/src/components/storefront/AdvisorChatPanel.tsx");
+const cartAction = read("client/src/components/storefront/AdvisorCartAction.tsx");
 const page = read("client/src/pages/storefront/AiAdvisorPage.tsx");
 const serverContract = read("server/src/modules/rag/rag-chat.ts");
-const sources = { api, panel, page, serverContract };
+const sources = { api, panel, cartAction, page, serverContract };
 
 const checks = [
   {
@@ -45,6 +46,20 @@ const checks = [
     passed: /citedProducts: reply\.citedProducts/.test(panel)
       && /isSafeProductPath\(product\.path\)/.test(panel)
       && /to=\{product\.path\}/.test(panel),
+  },
+  {
+    name: "Two or three cited products render a live price-and-stock comparison",
+    passed: /function ProductComparison/.test(panel)
+      && /products\.slice\(0, 3\)/.test(panel)
+      && /So sánh \{productsToCompare\.length\} sản phẩm/.test(panel)
+      && /Giá từ \{formatCurrency\(comparison\.lowestPrice\)\}/.test(panel)
+      && /<ProductComparison products=\{message\.citedProducts\} \/>/.test(panel),
+  },
+  {
+    name: "Each safe source card can load and select a live SKU before adding to cart",
+    passed: /<AdvisorCartAction product=\{\{ id: product\.productId, slug: product\.slug, name: product\.name \}\} \/>/.test(panel)
+      && /getStorefrontProduct\(product\.slug\)/.test(cartAction)
+      && /placeholder="Chọn SKU"/.test(cartAction),
   },
   {
     name: "Loading, slow-request cancellation, and retry states are present",
