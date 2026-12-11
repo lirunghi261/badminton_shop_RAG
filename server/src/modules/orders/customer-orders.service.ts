@@ -16,7 +16,15 @@ function normalizeLines(items: CartLine[]): CartLine[] {
   for (const item of items) {
     const key = `${item.productId}:${item.sku}`;
     const previous = lines.get(key);
-    lines.set(key, { ...item, quantity: item.quantity + (previous?.quantity ?? 0) });
+    if (previous?.expectedUnitPrice !== undefined && item.expectedUnitPrice !== undefined
+        && previous.expectedUnitPrice !== item.expectedUnitPrice) {
+      throw new AppError("Giá sản phẩm đã thay đổi. Vui lòng kiểm tra lại giỏ hàng.", 409, "PRICE_CHANGED");
+    }
+    lines.set(key, {
+      ...item,
+      quantity: item.quantity + (previous?.quantity ?? 0),
+      expectedUnitPrice: item.expectedUnitPrice ?? previous?.expectedUnitPrice,
+    });
   }
   return [...lines.keys()].sort().map((key) => lines.get(key)!);
 }
@@ -39,7 +47,7 @@ async function priceOrder(lines: CartLine[], session: ClientSession): Promise<Or
   const categoryIds = new Set(categories.map((category) => String(category._id)));
   const brandIds = new Set(brands.map((brand) => String(brand._id)));
 
-  return lines.map(({ productId, sku, quantity }) => {
+  return lines.map(({ productId, sku, quantity, expectedUnitPrice }) => {
     const product = byId.get(productId);
     if (!product || !categoryIds.has(String(product.category)) || !brandIds.has(String(product.brand))) {
       throw new AppError("Sản phẩm không còn được bán.", 409, "PRODUCT_UNAVAILABLE");
@@ -50,6 +58,9 @@ async function priceOrder(lines: CartLine[], session: ClientSession): Promise<Or
     if (variant.stock < quantity) throw new AppError("Sản phẩm không đủ tồn kho.", 409, "OUT_OF_STOCK");
 
     const unitPrice = checkoutUnitPrice(product, variant);
+    if (expectedUnitPrice !== undefined && expectedUnitPrice !== unitPrice) {
+      throw new AppError("Giá sản phẩm đã thay đổi. Vui lòng kiểm tra lại giỏ hàng.", 409, "PRICE_CHANGED");
+    }
     return {
       product: product._id,
       variantId: variant._id,

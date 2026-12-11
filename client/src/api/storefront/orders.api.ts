@@ -24,7 +24,7 @@ export interface CustomerOrder {
 export interface CreateCustomerOrderInput {
   customer: { fullName: string; phone: string; email: string };
   shippingAddress: { addressLine: string };
-  items: Array<{ productId: string; sku: string; quantity: number }>;
+  items: Array<{ productId: string; sku: string; quantity: number; expectedUnitPrice?: number }>;
   paymentMethod: "cod";
   customerNote: string;
 }

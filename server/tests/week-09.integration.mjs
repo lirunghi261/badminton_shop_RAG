@@ -12,12 +12,15 @@ process.env.JWT_ACCESS_SECRET = randomUUID();
 process.env.JWT_REFRESH_SECRET = randomUUID();
 
 test("Week 9 COD backend", async (t) => {
-  const dbName = `test_week09_${randomUUID().replaceAll("-", "")}`;
+  const dbName = `test_week09_${randomUUID().replaceAll("-", "").slice(0, 24)}`;
   await mongoose.connect(uri, { dbName, serverSelectionTimeoutMS: 5000 });
   t.after(async () => {
     try {
       assert.equal(mongoose.connection.name, dbName);
-      await mongoose.connection.dropDatabase();
+      const database = mongoose.connection.db;
+      for (const { name } of await database.listCollections({}, { nameOnly: true }).toArray()) {
+        await database.collection(name).drop();
+      }
     } finally {
       await mongoose.disconnect();
     }
@@ -124,6 +127,34 @@ test("Week 9 COD backend", async (t) => {
     const page = await request("/customer/orders?limit=1", { user: second });
     assert.equal(page.data.pagination.total, 1);
     assert.notEqual(page.data.orders[0].id, order.id);
+  });
+
+  await t.test("rejects a stale SKU price and preserves the accepted price on a replay", async () => {
+    const item = await product("price-change", [variant("W13-PRICE", 4, 90000)]);
+    const quoted = { ...line(item, "W13-PRICE"), expectedUnitPrice: 90000 };
+    const key = randomUUID();
+    const changePrice = (salePrice) => ProductModel.updateOne(
+      { _id: item.id, "variants.sku": quoted.sku },
+      { $set: { "variants.$.salePrice": salePrice } },
+    );
+    await changePrice(80000);
+
+    const changed = await create(first, payload(quoted), key);
+    assert.equal(changed.status, 409);
+    assert.equal(changed.error.code, "PRICE_CHANGED");
+    assert.equal(await stock(item, quoted.sku), 4);
+    assert.equal(await OrderModel.countDocuments({ idempotencyKey: key }), 0);
+
+    const confirmed = payload({ ...quoted, expectedUnitPrice: 80000 });
+    const accepted = await create(first, confirmed, key);
+    assert.equal(accepted.status, 201);
+    assert.equal(accepted.data.order.items[0].unitPrice, 80000);
+    await changePrice(85000);
+    const replay = await create(first, confirmed, key);
+    assert.equal(replay.status, 200);
+    assert.equal(replay.data.order.id, accepted.data.order.id);
+    assert.equal(replay.data.order.items[0].unitPrice, 80000);
+    assert.equal(await stock(item, quoted.sku), 3);
   });
 
   await t.test("last SKU is sold once and repeated Admin cancellation restores it once", async () => {

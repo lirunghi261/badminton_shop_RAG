@@ -18,7 +18,8 @@ export function readPendingCheckout(customerId: string): PendingCheckout | null 
       typeof input.customer.email !== "string" || typeof input.shippingAddress?.addressLine !== "string" ||
       typeof input.customerNote !== "string" || !Array.isArray(input.items) || !input.items.length ||
       !input.items.every((item) => item && /^[a-f\d]{24}$/i.test(item.productId) &&
-        typeof item.sku === "string" && Number.isInteger(item.quantity) && item.quantity > 0)
+        typeof item.sku === "string" && Number.isInteger(item.quantity) && item.quantity > 0 &&
+        (item.expectedUnitPrice === undefined || (Number.isFinite(item.expectedUnitPrice) && item.expectedUnitPrice >= 0)))
     ) return null;
     return value;
   } catch {

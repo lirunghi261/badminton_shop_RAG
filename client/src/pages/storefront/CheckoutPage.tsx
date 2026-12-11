@@ -88,7 +88,9 @@ function CustomerCheckout({ customer }: { customer: CustomerUser }) {
         input: {
           customer: { fullName: checkoutValues.fullName.trim(), phone: checkoutValues.phone.trim(), email: checkoutValues.email?.trim() ?? "" },
           shippingAddress: { addressLine: checkoutValues.address.trim() },
-          items: cart.items.map((item) => ({ productId: item.productId, sku: item.variantSku, quantity: item.quantity })),
+          items: cart.items.map((item) => ({
+            productId: item.productId, sku: item.variantSku, quantity: item.quantity, expectedUnitPrice: item.price,
+          })),
           paymentMethod: "cod",
           customerNote: checkoutValues.note?.trim() ?? "",
         },

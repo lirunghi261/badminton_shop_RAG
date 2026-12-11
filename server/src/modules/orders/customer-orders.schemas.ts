@@ -16,6 +16,7 @@ export const createCustomerOrderSchema = z.strictObject({
     productId: z.string().regex(/^[a-f\d]{24}$/i).transform((id) => id.toLowerCase()),
     sku: z.string().trim().min(1).max(100),
     quantity: z.number().int().min(1).max(999),
+    expectedUnitPrice: z.number().finite().nonnegative().optional(),
   })).min(1).max(50),
   paymentMethod: z.literal("cod"),
   customerNote: z.string().trim().max(500).default(""),

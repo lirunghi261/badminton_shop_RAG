@@ -58,7 +58,7 @@ Storefront giữ dòng hết hàng hoặc ngừng bán để khách xóa. Nếu 
 {
   "customer": { "fullName": "Người nhận", "phone": "0901234567", "email": "buyer@example.com" },
   "shippingAddress": { "addressLine": "Số nhà, đường, phường/xã, tỉnh/thành phố" },
-  "items": [{ "productId": "<ObjectId sản phẩm>", "sku": "VT-SK190-BLK", "quantity": 2 }],
+  "items": [{ "productId": "<ObjectId sản phẩm>", "sku": "VT-SK190-BLK", "quantity": 2, "expectedUnitPrice": 105000 }],
   "paymentMethod": "cod",
   "customerNote": "Gọi trước khi giao"
 }
@@ -69,6 +69,7 @@ Storefront giữ dòng hết hàng hoặc ngừng bán để khách xóa. Nếu 
 - Mỗi dòng có productId hợp lệ, SKU thuộc đúng sản phẩm và quantity nguyên từ 1 đến 999. Giới hạn 50 dòng. Server gộp các dòng trùng productId/SKU trước khi kiểm tra tồn và so sánh nội dung gửi lại. Body và các object lồng nhau từ chối trường ngoài hợp đồng.
 - Chỉ nhận `cod` trong bản nghiệm thu tối thiểu. Tên phương thức chuyển khoản thống nhất là `bank_transfer`, thuộc phần mở rộng; giao diện xem trước hiện có lựa chọn này nhưng API tạo đơn COD phải từ chối phương thức chưa hỗ trợ.
 - Server kiểm tra product/category/brand đang bán, đọc giá hiệu lực và tồn theo SKU. Bản COD này áp dụng phí vận chuyển và giảm giá bằng 0, nên tổng tiền bằng tiền hàng tính từ giá tại server.
+- Storefront gửi giá từng SKU đã hiển thị qua trường tùy chọn `expectedUnitPrice`. Server trả 409 `PRICE_CHANGED` nếu giá đổi trước khi tạo đơn. Khách xác nhận lại giá trong giỏ trước khi tiếp tục. Yêu cầu đang chờ từ phiên bản cũ vẫn gửi lại được với cùng khóa.
 - Tạo đơn với source=`checkout`, pending/unpaid, lịch sử ban đầu; trừ tồn nguyên tử và lưu đơn trong transaction. Mỗi userId/Idempotency-Key là duy nhất; cùng khóa, cùng payload trả lại đơn cũ; cùng khóa khác payload trả 409.
 - Tạo đơn và hủy đơn có trừ tồn yêu cầu MongoDB hỗ trợ transaction (replica set hoặc cụm sharded). Khi admin hủy đơn COD đã trừ tồn, trạng thái hủy và hoàn tồn được ghi cùng transaction. Nếu SKU đã bị xóa hoặc đổi mã và không thể hoàn tồn, API trả 409 `RESTOCK_SKU_UNAVAILABLE`; cần khôi phục SKU trước khi hủy.
 
@@ -111,7 +112,7 @@ Envelope lỗi: `{ "success": false, "error": { "code": "OUT_OF_STOCK", "message
 | 400 | VALIDATION_ERROR / UNSUPPORTED_PAYMENT_METHOD | Hiển thị lỗi trường và giữ giỏ |
 | 401 | UNAUTHENTICATED | Đăng nhập lại; giữ giỏ |
 | 404 | ORDER_NOT_FOUND | Không hiển thị dữ liệu đơn |
-| 409 | OUT_OF_STOCK / PRODUCT_UNAVAILABLE / IDEMPOTENCY_CONFLICT | Yêu cầu kiểm tra lại, giữ giỏ |
+| 409 | OUT_OF_STOCK / PRODUCT_UNAVAILABLE / PRICE_CHANGED / IDEMPOTENCY_CONFLICT | Yêu cầu kiểm tra lại, giữ giỏ |
 | 503 | CHECKOUT_UNAVAILABLE | Cho phép gửi lại cùng khóa |
 
 Kiểm thử giá giả từ client, sản phẩm ẩn, SKU không thuộc sản phẩm, hai yêu cầu tranh SKU cuối, gửi trùng, lỗi giữa trừ tồn và tạo đơn, phân quyền đơn, timeout gửi lại và hoàn tồn khi hủy đúng một lần. Các kiểm thử này thuộc lần triển khai tạo đơn, chưa được công bố đạt ở tuần 7.
