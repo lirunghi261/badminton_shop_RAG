@@ -42,7 +42,11 @@ export const errorHandler: ErrorRequestHandler = (error, _request, response, _ne
     return;
   }
 
-  console.error(error);
+  console.error(JSON.stringify({
+    event: "http.error",
+    requestId: response.get("X-Request-Id"),
+    errorType: error instanceof Error ? error.constructor.name : "UnknownError",
+  }));
   response.status(500).json({
     success: false,
     error: { code: "INTERNAL_ERROR", message: "Đã xảy ra lỗi máy chủ." },

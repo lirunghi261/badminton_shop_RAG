@@ -6,7 +6,18 @@ export async function connectDatabase(): Promise<void> {
   await mongoose.connect(env.MONGODB_URI, {
     serverSelectionTimeoutMS: 10_000,
   });
-  console.log(`MongoDB connected: ${mongoose.connection.name}`);
+}
+
+export async function isDatabaseReady(): Promise<boolean> {
+  const { readyState, db } = mongoose.connection;
+  if (readyState !== 1 || !db) return false;
+
+  try {
+    await db.command({ ping: 1 }, { timeoutMS: 2_000 });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function disconnectDatabase(): Promise<void> {

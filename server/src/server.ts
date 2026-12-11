@@ -4,17 +4,38 @@ import { env } from "./config/env.js";
 import { createCatalogChatService } from "./modules/rag/catalog-chat.service.js";
 import { createGroundedChat } from "./modules/rag/grounded-chat.js";
 
+function logServerError(event: string, error: unknown): void {
+  console.error(JSON.stringify({
+    event,
+    errorType: error instanceof Error ? error.constructor.name : "UnknownError",
+  }));
+}
+
 async function bootstrap(): Promise<void> {
   await connectDatabase();
-  const app = createApp({ ragChat: env.RAG_MODE === "ollama" ? createGroundedChat() : createCatalogChatService() });
+  const app = createApp({
+    ragChat: env.RAG_MODE === "ollama" ? createGroundedChat() : createCatalogChatService(),
+    logRequests: true,
+  });
   const server = app.listen(env.PORT, () => {
-    console.log(`API running at http://localhost:${env.PORT}`);
+    console.info(JSON.stringify({ event: "server.started", port: env.PORT, ragMode: env.RAG_MODE }));
+  });
+  server.on("error", (error) => {
+    logServerError("server.listen_failed", error);
+    process.exitCode = 1;
+    void disconnectDatabase().catch((disconnectError) => logServerError("database.disconnect_failed", disconnectError));
   });
 
+  let stopping = false;
   const shutdown = (signal: string) => {
-    console.log(`${signal} received. Closing server...`);
+    if (stopping) return;
+    stopping = true;
+    console.info(JSON.stringify({ event: "server.stopping", signal }));
     server.close(() => {
-      void disconnectDatabase().finally(() => process.exit(0));
+      void disconnectDatabase().catch((error) => {
+        logServerError("database.disconnect_failed", error);
+        process.exitCode = 1;
+      });
     });
   };
 
@@ -23,6 +44,6 @@ async function bootstrap(): Promise<void> {
 }
 
 bootstrap().catch((error) => {
-  console.error("Unable to start API:", error);
-  process.exit(1);
+  logServerError("server.start_failed", error);
+  process.exitCode = 1;
 });

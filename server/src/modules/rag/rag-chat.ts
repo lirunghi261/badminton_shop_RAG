@@ -30,7 +30,7 @@ export type RagChatService = (
 export class RagChatUnavailableError extends Error {}
 
 const trackChatRequest: RequestHandler = (_request, response, next) => {
-  const requestId = randomUUID();
+  const requestId = response.get("X-Request-Id") ?? randomUUID();
   const startedAt = performance.now();
   response.set({
     "X-Request-Id": requestId,
