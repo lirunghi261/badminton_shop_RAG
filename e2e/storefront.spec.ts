@@ -96,7 +96,7 @@ test("customer can complete an order and receives protected session cookies", as
   await expect(page.getByText("Đặt hàng thành công!", { exact: true })).toBeVisible();
 });
 
-test("chat recovers from a network failure", async ({ page }) => {
+test("chat retries a failed question only when idle and replaces its error", async ({ page }) => {
   await page.goto("/ai-advisor");
   await page.route("**/api/rag/chat", (route) => route.abort("connectionrefused"));
 
@@ -107,12 +107,54 @@ test("chat recovers from a network failure", async ({ page }) => {
   await expect(page.getByText("Không thể kết nối đến trợ lý. Hãy kiểm tra mạng rồi thử lại.")).toBeVisible();
 
   await page.unroute("**/api/rag/chat");
+  const retryButton = page.getByRole("button", { name: "Thử lại" });
+  const followUp = "Cho tôi xem thêm lựa chọn khác.";
+  const followUpAnswer = "Bạn có thể cho biết thêm ngân sách.";
+  let releaseFollowUp!: () => void;
+  const allowFollowUp = new Promise<void>((resolve) => {
+    releaseFollowUp = resolve;
+  });
+  await page.route("**/api/rag/chat", async (route) => {
+    if (route.request().postDataJSON().message !== followUp) {
+      await route.continue();
+      return;
+    }
+    await allowFollowUp;
+    await route.fulfill({
+      json: {
+        success: true,
+        data: {
+          requestId: "pending-follow-up-test",
+          answer: followUpAnswer,
+          citedProducts: [],
+          needsClarification: true,
+          missingFields: ["budget"],
+        },
+      },
+    });
+  });
+
+  try {
+    await input.fill(followUp);
+    await input.press("Enter");
+    await expect(page.getByText(/Đang phân tích câu hỏi/)).toBeVisible();
+    await expect(retryButton).toBeDisabled();
+  } finally {
+    releaseFollowUp();
+  }
+  await expect(page.getByText(followUpAnswer, { exact: true })).toBeVisible();
+  await expect(retryButton).toBeEnabled();
+
   const retryResponse = page.waitForResponse((response) =>
     response.url().includes("/api/rag/chat") && response.status() === 200,
   );
-  await page.getByRole("button", { name: "Thử lại" }).click();
-  await retryResponse;
-  await expect(page.getByText(/Mình tìm thấy \d+ sản phẩm còn bán phù hợp/)).toBeVisible();
+  await retryButton.click();
+  const { data } = await (await retryResponse).json();
+  const replies = page.locator(".advisor-message.assistant");
+  await expect(replies.nth(1).locator("p")).toHaveText(data.answer);
+  await expect(replies.last().locator("p")).toHaveText(followUpAnswer);
+  await expect(page.getByText("Không gửi được câu hỏi")).toHaveCount(0);
+  await expect(retryButton).toHaveCount(0);
 });
 
 test("advisor remains usable at desktop and mobile widths", async ({ page }) => {

@@ -197,9 +197,11 @@ function CitedProductCard({ product }: { product: RagCitedProduct }) {
 function AssistantMessage({
   message,
   onRetry,
+  retryDisabled,
 }: {
   message: ChatMessage;
-  onRetry: (request: ChatRequest) => void;
+  onRetry: (request: ChatRequest, failedMessage: ChatMessage) => void;
+  retryDisabled: boolean;
 }) {
   const failure = message.failure;
 
@@ -214,7 +216,12 @@ function AssistantMessage({
             {failure.requestId ? <small>Mã yêu cầu: {failure.requestId}</small> : null}
           </div>
         </div>
-        <Button icon={<ReloadOutlined />} onClick={() => onRetry(failure.request)} size="small">
+        <Button
+          disabled={retryDisabled}
+          icon={<ReloadOutlined />}
+          onClick={() => onRetry(failure.request, message)}
+          size="small"
+        >
           Thử lại
         </Button>
       </>
@@ -278,24 +285,25 @@ export function AdvisorChatPanel() {
     };
   }, []);
 
-  const requestAnswer = async (request: ChatRequest) => {
+  const requestAnswer = async (request: ChatRequest, failedMessage?: ChatMessage) => {
+    if (controllerRef.current) return;
+
     const controller = new AbortController();
     controllerRef.current = controller;
     setIsWaiting(true);
     setIsSlow(false);
     slowTimerRef.current = window.setTimeout(() => setIsSlow(true), 6000);
 
-    const responseMessageId = nextMessageId.current;
-    nextMessageId.current += 1;
-    setMessages((current) => [
-      ...current,
-      {
-        id: responseMessageId,
-        role: "assistant",
-        content: "",
-        pending: true,
-      },
-    ]);
+    const responseMessageId = failedMessage?.id ?? nextMessageId.current++;
+    const pendingMessage: ChatMessage = {
+      id: responseMessageId,
+      role: "assistant",
+      content: "",
+      pending: true,
+    };
+    setMessages((current) => failedMessage
+      ? current.map((message) => message.id === responseMessageId ? pendingMessage : message)
+      : [...current, pendingMessage]);
 
     try {
       const reply = await postRagChat(request, controller.signal);
@@ -316,7 +324,9 @@ export function AdvisorChatPanel() {
       );
     } catch (error) {
       if (controller.signal.aborted) {
-        setMessages((current) => current.filter((message) => message.id !== responseMessageId));
+        setMessages((current) => failedMessage
+          ? current.map((message) => message.id === responseMessageId ? failedMessage : message)
+          : current.filter((message) => message.id !== responseMessageId));
         return;
       }
 
@@ -348,7 +358,7 @@ export function AdvisorChatPanel() {
 
   const submitMessage = (text = input) => {
     const message = text.trim();
-    if (!message || isWaiting) {
+    if (!message || controllerRef.current) {
       return;
     }
 
@@ -396,7 +406,9 @@ export function AdvisorChatPanel() {
               {message.role === "assistant" ? <RobotOutlined /> : <UserOutlined />}
             </span>
             <div className="advisor-message-bubble">
-              {message.role === "assistant" ? <AssistantMessage message={message} onRetry={requestAnswer} /> : <p>{message.content}</p>}
+              {message.role === "assistant"
+                ? <AssistantMessage message={message} onRetry={requestAnswer} retryDisabled={isWaiting} />
+                : <p>{message.content}</p>}
             </div>
           </div>
         ))}
