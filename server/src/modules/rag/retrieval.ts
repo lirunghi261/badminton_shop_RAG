@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { env } from "../../config/env.js";
+import { AppError } from "../../utils/AppError.js";
 import { listCatalogProducts } from "../catalog/catalog.service.js";
 import type { NormalizedCatalogProduct } from "../catalog/catalog.types.js";
+import { CategoryModel } from "../categories/category.model.js";
 import { parseBudget } from "./catalog-chat.service.js";
 import { buildRagDocument } from "./rag-document.js";
 import { loadRagLiveProducts } from "./rag-live-products.js";
@@ -11,7 +13,7 @@ const filtersSchema = z.strictObject({
   brandSlug: z.string().min(1).max(100).optional(), categorySlug: z.string().min(1).max(100).optional(),
   sku: z.string().min(1).max(100).optional(), colorName: z.string().min(1).max(60).optional(),
   minPrice: z.number().nonnegative().optional(), maxPrice: z.number().nonnegative().optional(),
-  inStock: z.boolean().optional(), variantAttributes: z.record(z.string().regex(/^[\w-]{1,40}$/), z.string().min(1).max(80)).optional(),
+  inStock: z.boolean().optional(), variantAttributes: z.record(z.string().regex(/^[\w-]{1,40}$/), z.string().trim().min(1).max(80)).optional(),
 }).refine(f => (f.minPrice ?? 0) <= (f.maxPrice ?? Infinity));
 export const retrievalInput = z.strictObject({
   query: z.string().trim().min(1).max(1000), topK: z.number().int().min(1).max(10).default(3),
@@ -22,14 +24,38 @@ const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, 
 const words = (s: string): string[] => fold(s).match(/[a-z0-9]+/g) ?? [];
 const stopWords = new Set(words("tôi mình cần tìm có còn hàng cho của dưới theo so sánh muốn sản phẩm nào nhiêu bao cầu lông hãng và xem giúp giá mã"));
 const types = ["quan can", "overgrip", "ong cau", "day cuoc", "vot", "giay", "balo", "vo", "ao", "quan", "tui"];
+const categoryTypes = ["vot", "giay", "ao", "quan"];
 const contains = (s: string, term: string) => (" " + words(s).join(" ") + " ").includes(" " + words(term).join(" ") + " ");
 
+async function categoriesForVariantFilters(filters: Input["filters"], categoryType?: string) {
+  const requested = Object.entries(filters.variantAttributes ?? {});
+  if (!requested.length) return undefined;
+
+  const categories = await CategoryModel.find({ status: "active", deletedAt: null,
+    ...(filters.categorySlug ? { slug: filters.categorySlug } : {}),
+  }, "slug attributes").lean();
+  const validCategories = categories.filter(({ slug, attributes }) => {
+    if (!filters.categorySlug && categoryType && !contains(slug, categoryType)) return false;
+    return requested.every(([key, value]) => attributes?.some((attribute) =>
+      attribute.key === key && attribute.scope === "variant" && attribute.filterable
+      && (!attribute.options?.length || attribute.options.includes(value))));
+  });
+  if (!validCategories.length) {
+    throw new AppError("Thuộc tính hoặc giá trị lọc SKU không hợp lệ cho danh mục sản phẩm.", 400, "VALIDATION_ERROR");
+  }
+  return new Set(validCategories.map(({ slug }) => slug));
+}
+
 export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG_MODE) {
-  const products = await listCatalogProducts();
   signal.throwIfAborted();
   const q = fold(input.query);
   const tokens = [...new Set(words(q).filter(t => !stopWords.has(t)))];
   const type = types.find(t => contains(q,t));
+  const categoryType = type && categoryTypes.includes(type) ? type : undefined;
+  const allowedCategories = await categoriesForVariantFilters(input.filters, categoryType);
+  signal.throwIfAborted();
+  const products = await listCatalogProducts();
+  signal.throwIfAborted();
   const brandMatches = products.filter(p => [p.brandName, p.brandSlug].some(b => b && contains(q,b)));
   const brands = new Set(brandMatches.map(p => p.brandSlug));
   const sku = products.flatMap(p => p.variants).find(v => contains(q,v.sku))?.sku;
@@ -73,12 +99,13 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
   const eligible = products.filter(product => {
     if (filters.brandSlug && product.brandSlug !== filters.brandSlug) return false;
     if (filters.categorySlug && product.categorySlug !== filters.categorySlug) return false;
+    if (allowedCategories && !allowedCategories.has(product.categorySlug)) return false;
     if (filters.sku && !product.variants.some(v => v.sku === filters.sku?.trim().toUpperCase())) return false;
     if (!isComparison && !specs.every(s => product.specifications.some(v => v.key === s.key && v.value === s.value))) return false;
     if (brands.size && !brands.has(product.brandSlug)) return false;
     if (!isComparison && namedModels.size && !namedModels.has(product.id)) return false;
     if (type) {
-      const source = ["vot","giay","ao","quan"].includes(type) ? product.categorySlug : product.name + " " + product.categoryName;
+      const source = categoryType ? product.categorySlug : product.name + " " + product.categoryName;
       if (!contains(source,type === "overgrip" ? "quan can" : type)) return false;
     }
     return true;

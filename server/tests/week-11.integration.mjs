@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { test } from "node:test";
 import mongoose from "mongoose";
 import { checkoutUnitPrice } from "../dist/modules/checkout/checkout-price.js";
@@ -10,7 +11,10 @@ assert.ok(uri, "Set TEST_MONGODB_URI to an isolated MongoDB server.");
 process.env.MONGODB_URI = uri;
 process.env.JWT_ACCESS_SECRET = randomUUID();
 process.env.JWT_REFRESH_SECRET = randomUUID();
+process.env.RAG_MODE = "catalog";
+process.env.RAG_CHAT_RATE_LIMIT = "20";
 const { retrieve } = await import("../dist/modules/rag/retrieval.js");
+const { createApp } = await import("../dist/app.js");
 
 test("Week 11 RAG live SKU lookup", async (t) => {
   const dbName = `test_week11_${randomUUID().replaceAll("-", "")}`;
@@ -110,6 +114,53 @@ test("Week 11 RAG live SKU lookup", async (t) => {
     assert.deepEqual(result.candidates.map(({ slug, liveVariants }) => [slug, liveVariants.map(({ sku }) => sku)]), [
       ["ao-victor-a", ["A-2XL"]],
     ]);
+  });
+
+  await t.test("retrieval API distinguishes invalid category attributes from valid filters with zero matches", async () => {
+    await categories.updateOne({ _id: category }, { $set: { attributes: [
+      { key: "size", scope: "variant", filterable: true, options: ["42", "43", "44"] },
+      { key: "material", scope: "specification", filterable: true, options: ["mesh"] },
+      { key: "internalTag", scope: "variant", filterable: false, options: [] },
+    ] } });
+    await categories.insertOne({ slug: "vot", status: "active", attributes: [
+      { key: "weightClass", scope: "variant", filterable: true, options: ["4U"] },
+    ] });
+    await categories.insertOne({ slug: "giay-thu-nghiem", status: "active", attributes: [
+      { key: "size", scope: "variant", filterable: true, options: ["42"] },
+    ] });
+
+    const server = createApp().listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+    const endpoint = `http://127.0.0.1:${server.address().port}/api/rag/retrieve`;
+    const post = async (filters, query = "Giày Victor") => {
+      const response = await fetch(endpoint, {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ query, filters }),
+      });
+      return { status: response.status, body: await response.json() };
+    };
+
+    for (const variantAttributes of [{ unknownAttribute: "42" }, { material: "mesh" }, { internalTag: "x" },
+      { size: "99" }, { weightClass: "4U" }]) {
+      const { status, body } = await post({ categorySlug: "giay", variantAttributes });
+      assert.equal(status, 400, JSON.stringify(variantAttributes));
+      assert.equal(body.error.code, "VALIDATION_ERROR");
+    }
+    assert.equal((await post({ variantAttributes: { weightClass: "4U" } })).status, 400);
+    assert.equal((await post({ variantAttributes: { size: "42", weightClass: "4U" } }, "Cầu lông")).status, 400);
+
+    const live = await post({ categorySlug: "giay", variantAttributes: { size: "42" }, sku: "SHOE-WHITE-42", inStock: true });
+    assert.equal(live.status, 200);
+    assert.deepEqual(live.body.data.candidates.flatMap(({ liveVariants }) => liveVariants), [
+      { sku: "SHOE-WHITE-42", effectivePrice: 120000, stock: 2 },
+    ]);
+
+    const noInStock = await post({ categorySlug: "giay", variantAttributes: { size: "44" }, inStock: true });
+    assert.equal(noInStock.status, 200);
+    assert.deepEqual(noInStock.body.data.candidates, []);
+    const emptyCategory = await post({ categorySlug: "giay-thu-nghiem", variantAttributes: { size: "42" } });
+    assert.equal(emptyCategory.status, 200);
+    assert.deepEqual(emptyCategory.body.data.candidates, []);
   });
 
   await t.test("rechecks price, availability, slug and visibility after candidate ranking", async () => {

@@ -22,6 +22,8 @@ Giá, tồn, ảnh và trạng thái bán đọc lại từ Product Database sau
 
 query trim 1–1000 ký tự; topK nguyên 1–10; bộ lọc cho phép categorySlug, brandSlug, minPrice, maxPrice, inStock, sku và thuộc tính theo danh mục. Server kiểm tra giá min ≤ max, thuộc tính hợp lệ, whitelist trường. Chỉ dùng filter client như điều kiện bổ sung; trạng thái bán bắt buộc do server áp dụng.
 
+Mọi cặp khóa và giá trị trong `filters.variantAttributes` phải thuộc các trường SKU được phép lọc của cùng một danh mục công khai phù hợp. Server đối chiếu các giá trị có danh sách lựa chọn với cấu hình danh mục. Bộ lọc sai trả `400 VALIDATION_ERROR`. Bộ lọc hợp lệ nhưng không khớp SKU trả `200` với `candidates` rỗng.
+
 Response dự kiến:
 
 ```json

@@ -6,17 +6,24 @@ Theo [kế hoạch 15 tuần](https://drive.google.com/file/d/1hY_w7xwVt9CdzQynz
 
 | Công việc | Kết quả cần kiểm tra | Trạng thái |
 |---|---|---|
-| Rà soát service truy xuất | Xác minh nhánh của Dương và cách service chuyển ứng viên vào bước kiểm tra catalog | Đã đối chiếu code hiện có và ghi yêu cầu tích hợp. Chờ service retrieval để review và kiểm thử qua endpoint. |
-| Kiểm tra quyền MongoDB | Đối chiếu quyền thực tế của tài khoản backend với quyền cần cho retrieval và ingestion | Đã kiểm tra trên Atlas và ghi nhận quyền rộng hơn nhu cầu retrieval. |
-| Đọc lại giá/tồn theo SKU | Xác minh nguồn công khai, đường dẫn hiện tại và điều kiện khớp trên cùng một SKU | Đã triển khai hàm đọc catalog theo lô và thêm kiểm thử tích hợp. |
+| Rà soát service truy xuất | Kiểm tra các ứng viên Atlas đi qua bước đọc lại catalog và xác thực bộ lọc | Đã review và kiểm thử `POST /api/rag/retrieve` với BGE‑M3 và Atlas Vector Search. |
+| Kiểm tra quyền MongoDB | Đối chiếu quyền thực tế với quyền của luồng retrieval và job đồng bộ | Đã kiểm tra trên Atlas, gồm quyền `listSearchIndexes` của luồng retrieval hiện tại. |
+| Đọc lại giá/tồn theo SKU | Xác minh nguồn công khai, đường dẫn và điều kiện trên cùng một SKU | Đã kiểm tra trực tiếp qua endpoint, đối chiếu với trang chi tiết và kiểm thử hồi quy trên MongoDB riêng. |
 
 ## Rà soát service truy xuất
 
-Nhánh của Dương trên GitHub ở commit `95a7df3`. Module RAG hiện có `/api/rag/preview`, trình dựng document và kế hoạch đồng bộ theo phiên bản. Atlas của dự án chưa có collection `rag_documents` tại thời điểm kiểm tra. Review `$vectorSearch`, lexical fallback và kiểm thử `POST /api/rag/retrieve` cần service được đưa lên nhánh để đối chiếu.
+Ngày 11/12/2026, đã review service sau khi tích hợp Atlas Vector Search ở commit `159c39b`. Index `rag_product_vectors` ở trạng thái `READY` và dùng vector BGE‑M3 1.024 chiều. Endpoint chạy với chế độ `ollama`, dữ liệu Atlas thật và provider BGE‑M3 cục bộ.
 
 - Service retrieval dùng cùng model và số chiều cho embedding câu hỏi, document và index. Chỉ truy vấn index khi sẵn sàng và áp dụng bộ lọc trạng thái, schema và model theo hợp đồng. [Tài liệu `$vectorSearch`](https://www.mongodb.com/docs/vector-search/query/aggregation-stages/vector-search-stage/)
 - Cả ứng viên vector và lexical phải đi qua `loadRagLiveProducts`. Gộp metadata truy xuất theo `productId` sau bước kiểm tra. Lấy đủ ứng viên cho bước lọc, sau đó mới cắt `topK` để ứng viên đã ẩn hoặc hết hàng không chiếm chỗ của ứng viên còn hợp lệ.
 - Kiểm thử tích hợp cần phân biệt kết quả rỗng hợp lệ với lỗi provider, index hoặc truy vấn catalog. Điểm xếp hạng và phiên bản nội dung lấy từ metadata truy xuất. Đường dẫn, giá và tồn lấy từ catalog tại lượt truy vấn.
+
+| Kiểm thử HTTP trên Atlas | Kết quả |
+|---|---|
+| Giày Yonex size 42, còn hàng, dưới 1,8 triệu | `200`, chỉ SKU `YX-DOM7-42`, giá 990.000 đồng và tồn 8. Khớp trang chi tiết và cách tính giá checkout. |
+| Thuộc tính không tồn tại, thuộc tính của danh mục khác hoặc size ngoài cấu hình | `400 VALIDATION_ERROR` cho cả 3 yêu cầu. |
+| Bộ lọc size hợp lệ, giá tối đa 1.000 đồng | `200` với 0 ứng viên. |
+| Ollama không phản hồi | `503 RAG_UNAVAILABLE`. |
 
 ## Kiểm tra quyền MongoDB Atlas
 
@@ -24,7 +31,7 @@ Nhánh của Dương trên GitHub ở commit `95a7df3`. Module RAG hiện có `/
 
 | Thành phần | Quyền theo phạm vi collection |
 |---|---|
-| Retrieval | `find` trên `rag_documents`, `products`, `brands`, `categories` trong database dự án |
+| Retrieval | `find` trên `rag_documents`, `products`, `brands`, `categories` và `listSearchIndexes` trên `rag_documents` |
 | Job đồng bộ | `find` trên catalog và `find`, `insert`, `update` trên `rag_documents`. Cần `remove` nếu job xóa document vật lý. |
 | Tài khoản cấu hình index | Quyền tạo hoặc cập nhật index trên `rag_documents`. Cấp `listSearchIndexes` cho tài khoản kiểm tra trạng thái index. |
 
@@ -38,7 +45,7 @@ Lọc thương hiệu và danh mục ở cấp sản phẩm. Giá hiệu lực, 
 
 Đã đối chiếu chỉ đọc trên Atlas. Cả **31 sản phẩm và 80 SKU** công khai khớp với catalog về đường dẫn, giá theo công thức checkout và tồn kho gốc. Bộ lọc `inStock: true` giữ **29 sản phẩm và 78 SKU**, mỗi SKU đều có tồn lớn hơn 0.
 
-Build và lint toàn repo đều đạt. Các bộ kiểm thử tuần 9–11 chạy trên MongoDB replica set cục bộ đều đạt, gồm 13 ca con. Bốn ca của tuần 11 kiểm tra thứ tự ứng viên và trạng thái catalog, giá theo công thức checkout, giới hạn ngân sách trên cùng SKU, cùng các thay đổi giá/tồn, slug hoặc trạng thái sau khi đã xếp hạng.
+Lần kiểm tra ngày 11/12/2026, biên dịch Backend và bộ kiểm thử liên quan đều đạt. Sáu ca con của tuần 11 bao gồm thứ tự, trạng thái công khai, giá theo công thức checkout, các điều kiện trên cùng SKU, lọc size 2XL, xác thực thuộc tính qua HTTP và đọc lại dữ liệu sau khi giá, tồn hoặc đường dẫn thay đổi.
 
 Chạy lại bộ tuần 11 với MongoDB riêng.
 
