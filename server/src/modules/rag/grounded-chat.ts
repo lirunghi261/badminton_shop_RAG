@@ -12,6 +12,20 @@ const oldBudget = new RegExp(
   "giu",
 );
 
+function fold(value: string): string {
+  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
+}
+
+const requestedFields = [
+  { question: /\b(muc cang|cang toi da|cang duoc|cang bao nhieu|lbs)\b/, label: /^muc cang\b/ },
+  { question: /\b(do cung|than vot cung|than vot deo)\b/, label: /^do cung\b/ },
+  { question: /\b(diem can bang|nang dau|nhe dau)\b/, label: /^diem can bang\b/ },
+  { question: /\b(chat lieu|vat lieu)\b/, label: /^chat lieu\b/ },
+  { question: /\b(bao hanh)\b/, label: /^bao hanh\b/ },
+  { question: /\b(cac size|nhung size|size nao|cac kich co|co nhung co)\b/, label: /^kich co\b/ },
+  { question: /\b(gia hien tai|gia bao nhieu|con hang khong|het hang|ton kho)\b/, label: /^sku\b/ },
+];
+
 function conversationQuery(message: string, history: {role: string; content: string}[]) {
   if (!followUp.test(message)) return message;
   const turns = history.filter(h => h.role === "user").map(h => h.content);
@@ -38,26 +52,39 @@ export function createGroundedChat(search = retrieve, select = chooseEvidence): 
       }
       return {...clarify(), filters};
     }
-    const context = result.candidates.map(p => ({
-      name:p.name, facts:[...p.facts, ...p.liveVariants.map(v =>
-        `SKU ${v.sku}: ${v.effectivePrice.toLocaleString("vi-VN")} đồng, còn ${v.stock}.`)],
-    }));
-    const evidence = context.map((item, source) => ({
-      source, name: item.name, facts: item.facts.map((text, index) => ({ index, text })),
-    }));
-    const choices = await select(query,evidence,signal);
+    const foldedQuery = fold(query);
+    const labels = requestedFields.filter(({ question }) => question.test(foldedQuery)).map(({ label }) => label);
+    const evidence = result.candidates.map((product, source) => {
+      const facts = [...product.facts, ...product.liveVariants.map(variant =>
+        `SKU ${variant.sku}: ${variant.effectivePrice.toLocaleString("vi-VN")} đồng, còn ${variant.stock}`)];
+      return {
+        source,
+        name: product.name,
+        facts: facts.map((text, index) => ({ index, text }))
+          .filter(({ text }) => !labels.length || labels.some(label => label.test(fold(text).split(":", 1)[0]!)))
+          .slice(0, 8)
+          .map(({ index, text }) => ({ index, text: text.slice(0, 160) })),
+      };
+    });
+    const availableEvidence = evidence.filter(({ facts }) => facts.length);
+    if (!availableEvidence.length) return { ...clarify(), filters: result.filters };
+
+    const choices = await select(query, availableEvidence, signal);
     const used = new Set<number>();
     const answers = [];
     const citedProducts = [];
     for (const {source,facts} of choices) {
-      const item = context[source];
+      const item = evidence[source];
       const cited = result.candidates[source];
-      if (!item || !cited || used.has(source) || !facts.length || facts.some(i => !item.facts[i])) continue;
+      if (!item || !cited || used.has(source) || !facts.length) continue;
+      const allowed = new Map(item.facts.map(({ index, text }) => [index, text]));
+      if (facts.some(index => !allowed.has(index))) continue;
       used.add(source);
-      answers.push(`${item.name} — ${[...new Set(facts)].map(i => item.facts[i]).join(". ")}`);
+      const selected = [...new Set(facts)].map(index => allowed.get(index)!.replace(/[.。]$/, ""));
+      answers.push(`${item.name} — ${selected.join(". ")}.`);
       citedProducts.push(cited);
     }
-    return answers.length ? {answer:answers.join("\n"), citedProducts, filters:result.filters, needsClarification:false, missingFields:[]} : clarify();
+    return answers.length ? {answer:answers.join("\n"), citedProducts, filters:result.filters, needsClarification:false, missingFields:[]} : { ...clarify(), filters: result.filters };
   } catch (error) {
     if (signal.aborted) throw error;
     throw new RagChatUnavailableError();

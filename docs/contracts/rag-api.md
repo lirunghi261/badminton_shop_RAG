@@ -6,7 +6,7 @@
 
 Tuần 7 thống nhất cấu trúc giao tiếp. Tuần 12 đã mở tuyến chat với kiểm soát HTTP và gắn service tư vấn dựa trên catalog vào bootstrap server. Service xếp hạng sản phẩm active theo câu hỏi, rồi gọi `loadRagLiveProducts` để đọc lại SKU, giá và tồn kho trước khi trả nguồn. `/api/rag/preview` xuất catalog. Bộ câu hỏi sơ bộ nằm tại `docs/rag/week06-questions.json`.
 
-Luồng online: React → Express nhận diện ý định/điều kiện → embedding câu hỏi → Atlas Vector Search → lọc ứng viên hợp lệ → đọc Product Database theo productId/SKU → LLM tổng hợp → trả câu trả lời kèm nguồn.
+Luồng online ở chế độ Ollama: React → Express nhận diện ý định/điều kiện → BGE-M3 tạo embedding → Atlas Vector Search → đọc Product Database theo productId/SKU → Qwen2.5 chọn dữ kiện → backend xác thực và trả câu trả lời kèm nguồn.
 
 Tài liệu embedding chứa tên, mô tả đã làm sạch, danh mục, thương hiệu, thông số và thuộc tính SKU có nguồn. Metadata gồm documentId, productId, slug, categoryId, brandId, contentVersion, embeddingModel, embeddingDimensions, sourceUrl và indexedAt. Preview dựng tài liệu từ catalog với metadata embedding bằng null. Job `rag:index` ghi metadata thực và vector vào `rag_documents`. Quy tắc phiên bản được mô tả trong [tài liệu tuần 8](../rag/week08-document-sync.md).
 
@@ -51,6 +51,8 @@ Phần Backend tuần 11 đã có `loadRagLiveProducts(rankedProductIds, filters
 Response dự kiến: `{success:true,data:{requestId,answer,citedProducts,needsClarification,missingFields}}`. citedProducts chứa productId, slug, path, name và liveVariants đã kiểm tra, cùng dạng retrieval. Khi không có nguồn phù hợp, citedProducts rỗng; hỏi lại khi thiếu ngân sách/size hoặc nói rõ không có dữ liệu. Không tạo productId, link, số liệu hoặc thuộc tính mới từ LLM.
 
 Context truy xuất là dữ liệu không tin cậy, không được thực thi chỉ dẫn chứa trong mô tả. Server chỉ cho phép dẫn các sản phẩm đã xác thực, kiểm tra số liệu trong câu trả lời khớp snapshot vừa đọc và giới hạn rate/timeout. Không tái dùng giá/tồn từ lượt chat trước. Chọn lại SKU tại chi tiết và kiểm tra lại ở checkout.
+
+Với trường được hỏi rõ như mức căng, độ cứng, kích cỡ hoặc giá/tồn, server giới hạn tập dữ kiện gửi Qwen trước khi xác thực lựa chọn. Khi thiếu dữ kiện phù hợp, phản hồi hỏi lại và trả nguồn rỗng.
 
 ### Vận hành tuyến chat
 

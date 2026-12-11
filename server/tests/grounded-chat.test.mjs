@@ -63,3 +63,26 @@ test("provider failure is reported as unavailable", async () => {
   const chat = createGroundedChat(search,async () => {throw Error("provider offline")});
   await assert.rejects(chat(input,context),RagChatUnavailableError);
 });
+
+test("a tension question only permits matching catalog facts", async () => {
+  const lookup = async () => ({
+    filters: {},
+    candidates: [{ ...item, facts: ["Điểm cân bằng: Nặng đầu", "Mức căng tối đa: 28 lbs"] }],
+  });
+  const question = { ...input, message: "Vợt này căng tối đa bao nhiêu lbs?" };
+  const chat = createGroundedChat(lookup, async (_query, evidence) => {
+    assert.deepEqual(evidence[0].facts, [{ index: 1, text: "Mức căng tối đa: 28 lbs" }]);
+    return [{ source: 0, facts: [1] }];
+  });
+  assert.match((await chat(question, context)).answer, /28 lbs/);
+  const invalid = await createGroundedChat(lookup, async () => [{ source: 0, facts: [0] }])(question, context);
+  assert.equal(invalid.needsClarification, true);
+  assert.deepEqual(invalid.citedProducts, []);
+});
+
+test("a known product with a missing requested field does not cite unrelated facts", async () => {
+  const chat = createGroundedChat(search, async () => assert.fail("unexpected model call"));
+  const result = await chat({ ...input, message: "Sản phẩm A bảo hành mấy tháng?" }, context);
+  assert.equal(result.needsClarification, true);
+  assert.deepEqual(result.citedProducts, []);
+});

@@ -1,5 +1,7 @@
 # Chatbot tuần 10–12 · Tạ Đặng Anh Dương
 
+Provider cho chat RAG tuần 12 là **Ollama chạy cục bộ**. BGE-M3 tạo embedding và Qwen2.5:7B chọn dữ kiện. Atlas Vector Search truy xuất ứng viên. Backend xác thực dữ kiện và dựng câu trả lời từ catalog.
+
 ## Bật trên Windows
 
 1. Cài [Ollama cho Windows](https://ollama.com/download/windows) và mở ứng dụng. Trong PowerShell, chạy:
@@ -71,6 +73,8 @@ sequenceDiagram
 
 Mô hình chọn bằng chứng bằng JSON có schema. Backend chỉ hiển thị nội dung được chọn trong catalog và số liệu SKU đã kiểm tra. Khi nguồn rỗng hoặc mô hình chọn chỉ số không tồn tại, chatbot yêu cầu làm rõ. Chi phí API của mô hình local bằng 0; log tách số token khỏi nội dung hội thoại.
 
+Backend giới hạn cửa sổ ngữ cảnh Qwen ở 2.048 token và giữ model trong bộ nhớ sau lượt dùng. Với câu hỏi về một trường nhận diện được như mức căng, độ cứng, kích cỡ hoặc giá/tồn, Ollama chỉ nhận dữ kiện thuộc trường phù hợp. Backend đối chiếu chỉ số với đúng tập dữ kiện đã gửi. Câu hỏi bảo hành cho sản phẩm thiếu dữ kiện bảo hành được trả về để làm rõ. Chế độ `catalog` dùng cho phát triển khi chưa cấu hình Ollama.
+
 ## Kiểm chứng
 
 Giữ 32 câu đã dùng để chỉnh hệ thống trong [tập chỉnh tham số](week10-tuning.jsonl). [Tập đánh giá](week10-evaluation.jsonl) có 14 câu mới, không trùng câu hỏi hoặc nguồn mong đợi với tập chỉnh tham số. Hai tập có nhãn, nguồn và hành vi mong đợi, gồm tình huống thiếu thông tin và ngoài phạm vi.
@@ -104,7 +108,11 @@ Kết quả dưới đây được đo trước khi dọn dữ liệu, trên 32 
 | Sau điều chỉnh nhận diện mã | 22/22 | 22/22 | 10/10 |
 | Hybrid với Ollama và BGE-M3 | 22/22 | 22/22 | 10/10 |
 
-Đây là tập đánh giá phát triển có nhiều câu nêu rõ model. Số liệu hybrid đo khả năng truy xuất sản phẩm trong bộ 32 câu. Kiểm thử HTTP và bộ ca kiểm soát nguồn chạy bằng `npm.cmd run test:week-12 -w server` và đạt 19/19 ca.
+Đây là tập đánh giá phát triển có nhiều câu nêu rõ model. Số liệu hybrid đo khả năng truy xuất sản phẩm trong bộ 32 câu. Bộ kiểm thử backend chạy bằng `npm.cmd run test:week-12 -w server` và đạt 20/20 ca.
+
+### Kiểm thử API chat với Ollama
+
+`POST /api/rag/chat` đạt **16/16 ca** với MongoDB Atlas, BGE-M3 và Qwen2.5:7B. Cả 9 câu có đáp án gọi LLM và dẫn đúng nguồn. Mã sản phẩm, đường dẫn, giá và tồn của từng SKU được đối chiếu với API chi tiết sản phẩm. Cả 7 câu không có dữ kiện phù hợp yêu cầu làm rõ và trả nguồn rỗng. Câu hỏi về mức căng của Yonex Astrox 100ZZ VA trả đúng **28 lbs**. Câu ngoài phạm vi có nhắc tên sản phẩm đã được đưa tới Qwen để kiểm tra nhánh không chọn dữ kiện.
 
 ### Kiểm tra đổi ngân sách trên AI Advisor
 

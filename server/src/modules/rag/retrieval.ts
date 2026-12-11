@@ -40,7 +40,7 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
   const lowerOnly = !range && /\b(tu|toi thieu|it nhat)\s+\d/.test(q);
   const minimum = range ? parseBudget(range[1]!) : lowerOnly ? parseBudget(q) : undefined;
   const budget = range ? parseBudget(range[2]!) : lowerOnly ? undefined : parseBudget(q);
-  const filters = { inStock: !/\b(so sanh|con hang khong|con mua duoc khong)\b/.test(q), ...input.filters };
+  const filters = { inStock: !/\b(so sanh|con hang khong|con mua duoc khong|het hang|ton kho)\b/.test(q), ...input.filters };
   if (minimum !== undefined) filters.minPrice = Math.max(filters.minPrice ?? 0,minimum);
   if (budget !== undefined) filters.maxPrice = Math.min(filters.maxPrice ?? Infinity, budget);
   if (size) filters.variantAttributes = { ...filters.variantAttributes, size };
@@ -109,7 +109,11 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
     const {document,score,product} = byId.get(p.productId)!;
     const facts = product.specifications.filter(s => s.value !== null && s.value !== "")
       .map(s => `${s.label}: ${s.value} ${s.unit}`.trim());
-    if (product.shortDescription) facts.push(product.shortDescription.slice(0,500));
+    const liveSkus = new Set(p.liveVariants.map(({ sku }) => sku));
+    const sizes = new Set(product.variants.filter(variant => liveSkus.has(variant.sku))
+      .flatMap(({ attributes }) => attributes.filter(({ key }) => key === "size").map(({ value }) => value)));
+    if (sizes.size) facts.push(`Kích cỡ: ${[...sizes].join(", ")}`);
+    if (product.shortDescription) facts.push(`Mô tả: ${product.shortDescription.slice(0,500)}`);
     return {...p, score, facts, documentIds:[document.documentId], contentVersion:document.contentVersion};
   });
   return { filters, candidates, vectorMatches: matches.length, needsClarification: !candidates.length, missingFields: candidates.length ? [] : ["preference"] };
