@@ -83,12 +83,14 @@
 .advisor-product-comparison-heading div { display: grid; gap: 1px; }
 .advisor-product-comparison-heading strong { color: #17445f; font-size: 12px; }
 .advisor-product-comparison-heading span { color: #587487; font-size: 10px; line-height: 1.45; }
-.advisor-product-comparison-list { display: grid; gap: 5px; }
-.advisor-product-comparison-item { display: grid; gap: 2px; padding: 7px 8px; border: 1px solid #d4e6ee; border-radius: 8px; background: #fff; color: #173c55; text-decoration: none; transition: border-color .16s ease, transform .16s ease; }
-.advisor-product-comparison-item:hover { border-color: #8fc2da; color: #173c55; transform: translateY(-1px); }
-.advisor-product-comparison-item.unavailable { background: #f5f7f8; color: #526b79; }
-.advisor-product-comparison-item strong { overflow: hidden; color: var(--ink); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
-.advisor-product-comparison-item span { color: #4e6b7e; font-size: 10px; line-height: 1.45; }
+.advisor-comparison-scroll { min-width: 0; overflow-x: auto; border: 1px solid #d4e6ee; border-radius: 8px; }
+.advisor-comparison-table { width: 100%; border-collapse: collapse; background: #fff; color: #264a64; font-size: 12px; text-align: left; }
+.advisor-comparison-table th, .advisor-comparison-table td { min-width: 108px; padding: 7px 8px; border-bottom: 1px solid #d4e6ee; vertical-align: top; overflow-wrap: anywhere; }
+.advisor-comparison-table thead th { background: #f4f9fc; color: var(--ink); }
+.advisor-comparison-table tbody tr:last-child > * { border-bottom: 0; }
+.advisor-answer-feedback { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 4px; }
+.advisor-answer-feedback small { color: #4e6b7e; }
+.advisor-answer-feedback [aria-pressed="true"] { background: #edf7fb; border-color: #8fc2da; color: #173c55; }
 .advisor-cited-products { display: grid; gap: 7px; margin-top: 10px; }
 .advisor-cited-product-card { overflow: hidden; border: 1px solid #cfe2eb; border-radius: 10px; background: #f1f8fb; }
 .advisor-cited-product-card .advisor-cited-product { border: 0; border-radius: 0; }
@@ -152,6 +154,5 @@
   .advisor-composer { grid-template-columns: minmax(0, 1fr) 42px; }
   .advisor-chat-card .advisor-suggestions { padding-inline: 13px; }
   .advisor-request-slow { padding-inline: 13px; }
-  .advisor-product-comparison-item strong { white-space: normal; }
   .advisor-guide ol { grid-template-columns: 1fr; }
 }

@@ -15,10 +15,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   postRagChat,
+  postRagFeedback,
   type RagChatErrorCode,
   type RagChatErrorResponse,
   type RagChatHistoryItem,
   type RagCitedProduct,
+  type RagFeedbackRating,
 } from "../../api/rag/chat.api";
 import { advisorSuggestions } from "./advisorPrompts";
 import { AdvisorCartAction } from "./AdvisorCartAction";
@@ -44,6 +46,7 @@ interface ChatMessage {
   missingFields?: string[];
   requestId?: string;
   pending?: boolean;
+  feedbackToken?: string;
   failure?: ChatFailure;
 }
 
@@ -77,7 +80,7 @@ function getConversationHistory(messages: ChatMessage[]): RagChatHistoryItem[] {
   return messages
     .filter((message) => !message.failure && !message.pending)
     .slice(-6)
-    .map(({ role, content }) => ({ role, content }));
+    .map(({ role, content }) => ({ role, content: content.slice(0, 1000) }));
 }
 
 function isSafeProductPath(path: string): boolean {
@@ -121,41 +124,100 @@ function ProductComparison({ products }: { products: RagCitedProduct[] }) {
   const productsToCompare = products.slice(0, 3);
   if (productsToCompare.length < 2) return null;
 
+  const specifications = productsToCompare.map((product) =>
+    new Map(product.specifications?.map((spec) => [spec.key, spec])));
+  const criteria = new Map<string, string>();
+  for (const specs of specifications) {
+    for (const { key, label } of specs.values()) {
+      if (!criteria.has(key)) criteria.set(key, label);
+    }
+  }
+  const availability = productsToCompare.map(getProductComparison);
+  const unavailable = "Chưa có dữ liệu";
+
   return (
     <section className="advisor-product-comparison" aria-label={`So sánh ${productsToCompare.length} sản phẩm`}>
       <div className="advisor-product-comparison-heading">
         <SwapOutlined aria-hidden="true" />
         <div>
           <strong>So sánh {productsToCompare.length} sản phẩm</strong>
-          <span>Giá và tồn kho được lấy từ SKU đang bán.</span>
+          <span>Thông số lấy từ catalog. Giá và tồn kho theo SKU đang bán.</span>
         </div>
       </div>
-      <div className="advisor-product-comparison-list">
-        {productsToCompare.map((product) => {
-          const comparison = getProductComparison(product);
-          const body = (
-            <>
-              <strong>{product.name}</strong>
-              {comparison ? (
-                <span>
-                  Giá từ {formatCurrency(comparison.lowestPrice)} · Còn {comparison.stock}
-                </span>
-              ) : <span>Chưa có SKU đang bán</span>}
-            </>
-          );
-
-          return isSafeProductPath(product.path) ? (
-            <Link className="advisor-product-comparison-item" key={product.productId} to={product.path}>
-              {body}
-            </Link>
-          ) : (
-            <div className="advisor-product-comparison-item unavailable" key={product.productId}>
-              {body}
-            </div>
-          );
-        })}
+      <div className="advisor-comparison-scroll" role="region" aria-label="Bảng thông số cuộn ngang" tabIndex={0}>
+        <table className="advisor-comparison-table" aria-label="Thông số theo từng sản phẩm">
+          <thead>
+            <tr>
+              <th scope="col">Tiêu chí</th>
+              {productsToCompare.map(({ productId, path, name }) => (
+                <th scope="col" key={productId}>{isSafeProductPath(path) ? <Link to={path}>{name}</Link> : name}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Giá từ</th>
+              {productsToCompare.map(({ productId }, index) => {
+                const price = availability[index]?.lowestPrice;
+                return <td key={productId}>{price === undefined ? unavailable : formatCurrency(price)}</td>;
+              })}
+            </tr>
+            <tr>
+              <th scope="row">Tồn kho</th>
+              {productsToCompare.map(({ productId }, index) => <td key={productId}>{availability[index]?.stock ?? 0}</td>)}
+            </tr>
+            {[...criteria].map(([key, label]) => (
+              <tr key={key}>
+                <th scope="row">{label}</th>
+                {productsToCompare.map(({ productId }, index) => {
+                  const spec = specifications[index].get(key);
+                  const value = spec?.value;
+                  const display = typeof value === "boolean" ? (value ? "Có" : "Không") : value;
+                  const formatted = display == null || display === ""
+                    ? unavailable
+                    : spec?.unit ? `${display} ${spec.unit}` : display;
+                  return <td key={productId}>{formatted}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </section>
+  );
+}
+
+function AnswerFeedback({ requestId, token }: { requestId: string; token: string }) {
+  const sending = useRef(false);
+  const [pending, setPending] = useState<RagFeedbackRating>();
+  const [rating, setRating] = useState<RagFeedbackRating>();
+  const [failed, setFailed] = useState(false);
+
+  async function vote(choice: RagFeedbackRating) {
+    if (sending.current || rating) return;
+    sending.current = true;
+    setPending(choice);
+    setFailed(false);
+    try {
+      await postRagFeedback(requestId, token, choice);
+      setRating(choice);
+    } catch {
+      setFailed(true);
+    } finally {
+      sending.current = false;
+      setPending(undefined);
+    }
+  }
+
+  return (
+    <div className="advisor-answer-feedback" role="group" aria-label="Đánh giá câu trả lời">
+      <Button size="small" aria-label="Hữu ích" aria-pressed={rating === "helpful"} loading={pending === "helpful"}
+        disabled={!!pending || !!rating} onClick={() => void vote("helpful")}>Hữu ích</Button>
+      <Button size="small" aria-label="Không hữu ích" aria-pressed={rating === "not_helpful"} loading={pending === "not_helpful"}
+        disabled={!!pending || !!rating} onClick={() => void vote("not_helpful")}>Không hữu ích</Button>
+      {rating ? <small role="status">Đã ghi nhận phản hồi.</small> : null}
+      {failed ? <small role="status">Chưa gửi được phản hồi. Bạn có thể thử lại.</small> : null}
+    </div>
   );
 }
 
@@ -262,6 +324,9 @@ function AssistantMessage({
       ) : message.requestId ? (
         <span className="advisor-empty-citations">Phản hồi này chưa có sản phẩm phù hợp để trích nguồn.</span>
       ) : null}
+      {message.requestId && message.feedbackToken ? (
+        <AnswerFeedback requestId={message.requestId} token={message.feedbackToken} />
+      ) : null}
       {message.requestId ? <small className="advisor-request-id">Mã yêu cầu: {message.requestId}</small> : null}
     </>
   );
@@ -317,6 +382,7 @@ export function AdvisorChatPanel() {
                 needsClarification: reply.needsClarification,
                 missingFields: reply.missingFields,
                 requestId: reply.requestId,
+                feedbackToken: reply.feedbackToken,
                 pending: false,
               }
             : message,
@@ -435,6 +501,7 @@ export function AdvisorChatPanel() {
             }
           }}
           placeholder="Ví dụ: Tôi mới chơi, ngân sách 2 triệu, cần vợt dễ đánh"
+          maxLength={1000}
           value={input}
         />
         <Button

@@ -52,6 +52,14 @@ Phần Backend tuần 11 đã có `loadRagLiveProducts(rankedProductIds, filters
 
 Response dự kiến: `{success:true,data:{requestId,answer,citedProducts,needsClarification,missingFields}}`. citedProducts chứa productId, slug, path, name và liveVariants đã kiểm tra, cùng dạng retrieval. Khi không có nguồn phù hợp, citedProducts rỗng; hỏi lại khi thiếu ngân sách/size hoặc nói rõ không có dữ liệu. Không tạo productId, link, số liệu hoặc thuộc tính mới từ LLM.
 
+`citedProducts[].specifications` chứa các thông số catalog có giá trị dạng `{ key, label, value, unit }`. UI dùng `key` để đặt cùng tiêu chí trên một hàng và hiển thị đơn vị của từng sản phẩm. Trong chế độ Ollama, `data.timings.retrievalMs` đo toàn bộ bước truy xuất và `data.timings.llmMs` chỉ xuất hiện khi đã gọi mô hình chọn dữ kiện. Đơn vị là mili giây.
+
+### Đánh giá câu trả lời
+
+Chat thành công trả `data.feedbackToken`. Gửi `POST /api/rag/feedback` với JSON gồm `requestId` của câu trả lời, `token` lấy từ `feedbackToken` và `rating` là `helpful` hoặc `not_helpful`. API trả `204` khi đã ghi log, `400` nếu payload sai, `403` nếu token không khớp và `429` khi vượt 30 lượt/phút/IP. Giới hạn body là 1 KiB.
+
+Sự kiện `rag.feedback` ghi `requestId` và `rating` vào stdout của backend. UI khóa hai nút sau khi gửi thành công. Khi tổng hợp log, đếm một phiếu theo `requestId` để loại các lần gửi lại. Thống kê dài hạn phụ thuộc vào hệ thống lưu log của môi trường chạy.
+
 Context truy xuất là dữ liệu không tin cậy, không được thực thi chỉ dẫn chứa trong mô tả. Server chỉ cho phép dẫn các sản phẩm đã xác thực, kiểm tra số liệu trong câu trả lời khớp snapshot vừa đọc và giới hạn rate/timeout. Không tái dùng giá/tồn từ lượt chat trước. Chọn lại SKU tại chi tiết và kiểm tra lại ở checkout.
 
 Với trường được hỏi rõ như mức căng, độ cứng, kích cỡ hoặc giá/tồn, server giới hạn tập dữ kiện gửi Qwen trước khi xác thực lựa chọn. Khi thiếu dữ kiện phù hợp, phản hồi hỏi lại và trả nguồn rỗng.

@@ -41,16 +41,18 @@ export function createGroundedChat(search = retrieve, select = chooseEvidence): 
  return async ({message,history},{signal}) => {
   try {
     const query = conversationQuery(message, history);
+    const retrievalStarted = performance.now();
     const result = await search({query, topK:3, filters:{}},signal);
+    const timings = { retrievalMs: Math.round(performance.now() - retrievalStarted) };
     if (!result.candidates.length) {
       const {filters} = result;
       if (filters.maxPrice !== undefined) {
         return {
           answer: `Mình chưa tìm thấy sản phẩm khớp yêu cầu trong mức tối đa ${filters.maxPrice.toLocaleString("vi-VN")} đồng. Bạn muốn đổi ngân sách hay xem hãng khác?`,
-          citedProducts: [], needsClarification: true, missingFields: ["budget"], filters,
+          citedProducts: [], needsClarification: true, missingFields: ["budget"], filters, timings,
         };
       }
-      return {...clarify(), filters};
+      return {...clarify(), filters, timings};
     }
     const foldedQuery = fold(query);
     const labels = requestedFields.filter(({ question }) => question.test(foldedQuery)).map(({ label }) => label);
@@ -67,9 +69,11 @@ export function createGroundedChat(search = retrieve, select = chooseEvidence): 
       };
     });
     const availableEvidence = evidence.filter(({ facts }) => facts.length);
-    if (!availableEvidence.length) return { ...clarify(), filters: result.filters };
+    if (!availableEvidence.length) return { ...clarify(), filters: result.filters, timings };
 
+    const llmStarted = performance.now();
     const choices = await select(query, availableEvidence, signal);
+    const measured = { ...timings, llmMs: Math.round(performance.now() - llmStarted) };
     const used = new Set<number>();
     const answers = [];
     const citedProducts = [];
@@ -84,7 +88,9 @@ export function createGroundedChat(search = retrieve, select = chooseEvidence): 
       answers.push(`${item.name} — ${selected.join(". ")}.`);
       citedProducts.push(cited);
     }
-    return answers.length ? {answer:answers.join("\n"), citedProducts, filters:result.filters, needsClarification:false, missingFields:[]} : { ...clarify(), filters: result.filters };
+    return answers.length
+      ? { answer: answers.join("\n"), citedProducts, filters: result.filters, needsClarification: false, missingFields: [], timings: measured }
+      : { ...clarify(), filters: result.filters, timings: measured };
   } catch (error) {
     if (signal.aborted) throw error;
     throw new RagChatUnavailableError();

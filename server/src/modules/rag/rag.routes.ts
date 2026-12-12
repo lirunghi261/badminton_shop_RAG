@@ -7,10 +7,12 @@ import { AppError } from "../../utils/AppError.js";
 import { asyncHandler } from "../../utils/asyncHandler.js";
 import { ragChatHandlers, type RagChatService } from "./rag-chat.js";
 import { previewRagData } from "./rag.controller.js";
+import { ragFeedbackHandlers } from "./rag-feedback.js";
 
 export function createRagChatRouter(service?: RagChatService) {
   const router = Router();
   router.post("/chat", ...ragChatHandlers(service));
+  router.post("/feedback", ...ragFeedbackHandlers);
   return router;
 }
 

@@ -1,4 +1,5 @@
 import { listCatalogProducts } from "../catalog/catalog.service.js";
+import type { CatalogSpecification } from "../catalog/catalog.types.js";
 
 export interface RagLiveProductFilters {
   brandSlug?: string;
@@ -18,6 +19,7 @@ export interface RagLiveProduct {
   path: string;
   sourceUrl: string;
   liveVariants: { sku: string; effectivePrice: number; stock: number }[];
+  specifications?: CatalogSpecification[];
 }
 
 export async function loadRagLiveProducts(
@@ -54,6 +56,8 @@ export async function loadRagLiveProducts(
 
     if (!liveVariants.length) return [];
     const path = `/products/${product.slug}`;
-    return [{ productId, slug: product.slug, name: product.name, path, sourceUrl: path, liveVariants }];
+    const specifications = product.specifications.filter(({ key, label, value }) =>
+      key && label && value !== null && (typeof value !== "string" || value.trim()));
+    return [{ productId, slug: product.slug, name: product.name, path, sourceUrl: path, liveVariants, specifications }];
   });
 }

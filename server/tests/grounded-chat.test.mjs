@@ -25,6 +25,8 @@ test("a revised budget replaces the previous amount and keeps the requested rack
   assert.equal(result.filters.maxPrice,1000);
   assert.deepEqual(result.citedProducts,[]);
   assert.match(result.answer,/1\.000/);
+  assert.ok(Number.isInteger(result.timings.retrievalMs));
+  assert.equal(result.timings.llmMs, undefined);
 });
 
 test("raising the budget in a third turn keeps the original topic and removes obsolete limits", async () => {
@@ -39,6 +41,7 @@ test("raising the budget in a third turn keeps the original topic and removes ob
     {role:"user",content:"Dưới 1 nghìn đồng thì sao?"},
   ]},context);
   assert.equal(result.citedProducts.length,1);
+  assert.ok(Number.isInteger(result.timings.llmMs));
 });
 
 test("only renders chosen current SKU facts, even if the user requests a different price", async () => {

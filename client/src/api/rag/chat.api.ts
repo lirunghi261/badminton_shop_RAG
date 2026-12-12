@@ -20,7 +20,10 @@ export interface RagCitedProduct {
   path: string;
   sourceUrl: string;
   liveVariants: RagCitedVariant[];
+  specifications?: { key: string; label: string; value: string | number | boolean | null; unit: string }[];
 }
+
+export type RagFeedbackRating = "helpful" | "not_helpful";
 
 export interface RagChatInput {
   message: string;
@@ -29,6 +32,7 @@ export interface RagChatInput {
 
 export interface RagChatData {
   requestId: string;
+  feedbackToken?: string;
   answer: string;
   citedProducts: RagCitedProduct[];
   needsClarification: boolean;
@@ -61,4 +65,8 @@ export interface RagChatErrorResponse {
 export async function postRagChat(input: RagChatInput, signal?: AbortSignal): Promise<RagChatData> {
   const response = await http.post<RagChatSuccessResponse>("/rag/chat", input, { signal });
   return response.data.data;
+}
+
+export async function postRagFeedback(requestId: string, token: string, rating: RagFeedbackRating): Promise<void> {
+  await http.post("/rag/feedback", { requestId, token, rating });
 }

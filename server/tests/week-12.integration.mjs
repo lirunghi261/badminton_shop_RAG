@@ -35,7 +35,7 @@ async function listen(t, application) {
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   return {
     health: () => fetch(`${baseUrl}/api/health`),
-    post: (body, { headers, ...options } = {}) => fetch(`${baseUrl}/api/rag/chat`, {
+    post: (body, { headers, path = "chat", ...options } = {}) => fetch(`${baseUrl}/api/rag/${path}`, {
       method: "POST",
       body: typeof body === "string" ? body : JSON.stringify(body),
       headers: { "Content-Type": "application/json", Origin: env.CLIENT_URL, ...headers },
@@ -43,6 +43,24 @@ async function listen(t, application) {
     }),
   };
 }
+
+test("accepts feedback for successful replies, validates rating and logs no chat contents or token", async (t) => {
+  const info = t.mock.method(console, "info", () => {});
+  const { post } = await listen(t, createApp({ ragChat: async () => reply }));
+  const chat = await post({ message: "private question" });
+  const { data: { requestId, feedbackToken: token } } = await chat.json();
+  const vote = { requestId, token, rating: "not_helpful" };
+  const options = { path: "feedback" };
+  assert.equal((await post({ ...vote, token: "0".repeat(64) }, options)).status, 403);
+  assert.equal((await post({ ...vote, rating: "maybe" }, options)).status, 400);
+  assert.equal((await post({ ...vote, comment: "private comment" }, options)).status, 400);
+  assert.equal((await post("{", options)).status, 400);
+  assert.equal((await post({ ...vote, comment: "x".repeat(1100) }, options)).status, 413);
+  assert.equal((await post(vote, options)).status, 204);
+  const records = info.mock.calls.map(({ arguments: [line] }) => JSON.parse(line))
+    .filter(({ event }) => event === "rag.feedback");
+  assert.deepEqual(records, [{ event: "rag.feedback", requestId, rating: "not_helpful" }]);
+});
 
 async function expectChatError(response, status, code) {
   assert.equal(response.status, status);
@@ -81,7 +99,9 @@ test("accepts valid chat history and shares the server-generated request ID thro
   assert.match(requestId, uuid);
   assert.equal(response.headers.get("access-control-allow-origin"), env.CLIENT_URL);
   assert.match(response.headers.get("access-control-expose-headers"), /X-Request-Id/i);
-  assert.deepEqual(await response.json(), { success: true, data: { requestId, ...reply } });
+  const { data: { feedbackToken, ...data }, success } = await response.json();
+  assert.match(feedbackToken, /^[a-f0-9]{64}$/);
+  assert.deepEqual({ success, data }, { success: true, data: { requestId, ...reply } });
   assert.equal(service.mock.callCount(), 1);
   const [input, context] = service.mock.calls[0].arguments;
   assert.equal(input.message, "Vợt cho người mới");

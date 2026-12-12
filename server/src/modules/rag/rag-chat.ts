@@ -4,6 +4,7 @@ import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import { env } from "../../config/env.js";
 import type { RagLiveProduct } from "./rag-live-products.js";
+import { signRagFeedback } from "./rag-feedback.js";
 
 const chatText = z.string().trim().min(1).max(1000);
 const chatInputSchema = z.strictObject({
@@ -16,6 +17,7 @@ const chatInputSchema = z.strictObject({
 
 interface RagChatResult {
   filters?: object;
+  timings?: { retrievalMs: number; llmMs?: number };
   answer: string;
   citedProducts: RagLiveProduct[];
   needsClarification: boolean;
@@ -120,8 +122,11 @@ function executeChat(service: RagChatService | undefined, timeoutMs: number): Re
         cancelled,
         Promise.resolve().then(() => service(input.data, { requestId, signal })),
       ]);
-      const {answer, citedProducts, needsClarification, missingFields, filters} = result;
-      response.json({ success: true, data: { requestId, answer, citedProducts, needsClarification, missingFields, filters } });
+      const { answer, citedProducts, needsClarification, missingFields, filters, timings } = result;
+      response.json({ success: true, data: {
+        requestId, answer, citedProducts, needsClarification, missingFields, filters, timings,
+        feedbackToken: signRagFeedback(requestId),
+      } });
     } catch (error) {
       if (response.destroyed || signal.reason === clientClosed) return;
       if (signal.reason === timeout) {

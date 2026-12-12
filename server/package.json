@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "rag:benchmark": "npm run build --silent && node dist/scripts/benchmarkRag.js",
     "rag:index": "tsx src/scripts/indexRag.ts",
     "rag:evaluate": "npm run build --silent && node dist/scripts/evaluateRag.js",
     "test:week-10-rag": "npm run build && node --test tests/week-10-rag.test.mjs",
