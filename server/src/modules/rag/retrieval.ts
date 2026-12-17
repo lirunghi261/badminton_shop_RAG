@@ -23,7 +23,7 @@ type Input = z.infer<typeof retrievalInput>;
 const fold = (s: string) => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
 const words = (s: string): string[] => fold(s).match(/[a-z0-9]+/g) ?? [];
 const stopWords = new Set(words("tôi mình cần tìm có còn hàng cho của dưới theo so sánh muốn sản phẩm nào nhiêu bao cầu lông hãng và xem giúp giá mã"));
-const types = ["quan can", "overgrip", "ong cau", "day cuoc", "vot", "giay", "balo", "vo", "ao", "quan", "tui"];
+const types = ["quan can", "overgrip", "ong cau", "day cuoc", "vot", "giay", "balo", "vo", "tat", "ao", "quan", "tui"];
 const categoryTypes = ["vot", "giay", "ao", "quan"];
 const contains = (s: string, term: string) => (" " + words(s).join(" ") + " ").includes(" " + words(term).join(" ") + " ");
 
@@ -49,8 +49,9 @@ async function categoriesForVariantFilters(filters: Input["filters"], categoryTy
 export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG_MODE) {
   signal.throwIfAborted();
   const q = fold(input.query);
-  const tokens = [...new Set(words(q).filter(t => !stopWords.has(t)))];
-  const type = types.find(t => contains(q,t));
+  const type = types.find(t => contains(q,t) && (t !== "tat" || /\btat\b(?!\s+ca\b)/.test(q)));
+  const tokens = [...new Set(words(q).filter(t => !stopWords.has(t))
+    .map(t => type === "tat" && t === "tat" ? "vo" : t))];
   const categoryType = type && categoryTypes.includes(type) ? type : undefined;
   const allowedCategories = await categoriesForVariantFilters(input.filters, categoryType);
   signal.throwIfAborted();
@@ -106,7 +107,10 @@ export async function retrieve(input: Input, signal: AbortSignal, mode = env.RAG
     if (!isComparison && namedModels.size && !namedModels.has(product.id)) return false;
     if (type) {
       const source = categoryType ? product.categorySlug : product.name + " " + product.categoryName;
-      if (!contains(source,type === "overgrip" ? "quan can" : type)) return false;
+      const matchesType = type === "vo" || type === "tat"
+        ? contains(product.name, "vo") || contains(product.name, "tat")
+        : contains(source, type === "overgrip" ? "quan can" : type);
+      if (!matchesType) return false;
     }
     return true;
   });

@@ -10,6 +10,7 @@ const ignoredTerms = new Set([
 ]);
 
 const gripPattern = /\b(?:quan can|overgrips?)\b/;
+const sockPattern = /\b(?:vo|tat(?!\s+ca\b))\b/;
 const sizeValue = /\bsize\s*[:=-]?\s*(\d{2}(?:[.,]\d+)?|(?:[2-5]x|x{1,3})[ls]|[sml])\b/;
 const sizeFollowUp = /^(?:(?:co|con)\s+)?size\b/;
 
@@ -69,6 +70,7 @@ function scoreProduct(product: NormalizedCatalogProduct, normalizedQuery: string
   const text = productText(product);
   let score = name.includes(normalizedQuery) ? 30 : 0;
   if (gripPattern.test(normalizedQuery) && gripPattern.test(name)) score += 10;
+  if (sockPattern.test(normalizedQuery) && sockPattern.test(name)) score += 10;
 
   for (const term of terms) {
     if (name.includes(term)) score += 10;
@@ -82,6 +84,7 @@ function scoreProduct(product: NormalizedCatalogProduct, normalizedQuery: string
 
 function matchesRequestedProductType(product: NormalizedCatalogProduct, query: string, terms: readonly string[]): boolean {
   if (gripPattern.test(query)) return gripPattern.test(normalize(product.name));
+  if (sockPattern.test(query)) return sockPattern.test(normalize(product.name));
 
   // Order matters: a request such as "túi 2 vợt" is for a bag, not a racket.
   // Check the specific carrying-apparel categories before the generic word "vợt".
@@ -105,6 +108,7 @@ function matchesRequestedBrand(product: NormalizedCatalogProduct, terms: readonl
 
 function hasShoppingIntent(normalizedQuery: string): boolean {
   return gripPattern.test(normalizedQuery)
+    || sockPattern.test(normalizedQuery)
     || /\b(vot|giay|ao|quan|phu kien|ong cau|day cuoc|tui|balo|cuoc)\b/.test(normalizedQuery);
 }
 

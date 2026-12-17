@@ -176,6 +176,40 @@ test("overgrip and quấn cán find grip tape without including unrelated access
   }
 });
 
+test("catalog chat recognizes a request for vớ under 200k and excludes other accessories", async () => {
+  const sock = {
+    ...accessoryProduct,
+    id: "666666666666666666666666",
+    slug: "vo-cau-long-victor-sk190",
+    name: "Vớ cầu lông Victor SK190",
+    brandSlug: "victor",
+    brandName: "Victor",
+  };
+  const service = createCatalogChatService({
+    listProducts: async () => [catalogProduct, accessoryProduct, sock],
+    loadLiveProducts: async (ids, filters) => {
+      assert.deepEqual(ids, [sock.id]);
+      assert.deepEqual(filters, { inStock: true, maxPrice: 200_000 });
+      return [{
+        productId: sock.id,
+        slug: sock.slug,
+        name: sock.name,
+        path: `/products/${sock.slug}`,
+        sourceUrl: `/products/${sock.slug}`,
+        liveVariants: [{ sku: "VT-SK190-BLK", effectivePrice: 105_000, stock: 5 }],
+      }];
+    },
+  });
+  for (const message of [
+    "Tôi cần mua vớ, bạn cho có thể gợi ý vớ dưới 200k không ?",
+    "Gợi ý tất dưới 200k",
+  ]) {
+    const result = await service({ message, history: [] }, { requestId: "test", signal: new AbortController().signal });
+    assert.equal(result.needsClarification, false);
+    assert.deepEqual(result.citedProducts.map(({ productId }) => productId), [sock.id]);
+  }
+});
+
 test("VND prices with grouping and currency suffix reach the live SKU filter", async () => {
   const checkedBudgets = [];
   const service = createCatalogChatService({
